@@ -50,6 +50,7 @@
 #define AMT_MF_NEEDS_FPU  0x0004  /* skip whole module if no FPU (one skip case) */
 #define AMT_MF_OWNS_DISPLAY 0x0008 /* tests display/DMA/beam timing: the status screen (bitplane and
                                      copper DMA) is off while it runs (rt/screen.c) */
+#define AMT_MF_SLOW_POOL  0x0010  /* wants amt_slow_pool(): AMT_SLOW_POOL bytes of $C00000 slow RAM */
 
 struct amt_module {
     const char *name;
@@ -82,6 +83,10 @@ int   amt_any_pool_is_chip(void);/* 1 if the any-pool had to come from chip RAM
                                     write cycle (TAS/CAS/CAS2): the write may be
                                     lost (HRM); don't test RMW there. */
 int amt_any_pool_on_chip_bus(void); /* includes slow RAM arbitrated by Agnus */
+#define AMT_SLOW_POOL 65536UL
+void *amt_slow_pool(void);       /* 16-byte aligned AMT_SLOW_POOL bytes in $C00000-$DBFFFF slow
+                                    RAM, for a module with AMT_MF_SLOW_POOL; 0 if the machine has
+                                    no slow RAM or not enough of it is free */
 
 /* ---- OS-return cleanup (not per-module abort cleanup) ---- */
 int  amt_on_return(void (*fn)(void)); /* non-null callback; 0 or -1 if full */

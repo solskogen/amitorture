@@ -11,6 +11,14 @@
  *                 request, entry, hook, RTE, the CPU sees the count change
  *   blit_copy     A to D copy of 32 KB per blit (64 words x 256 lines)
  *   blit_fill     D-only fill of the same area
+ *   blit_cpu      blit_copy with the CPU running add_l (8 units, 8192
+ *                 ADD.L) while each blit runs: the time of both together
+ *   blit_cookie   A+B+C to D cookie-cut (D = A ? B : C), 64 words x 128
+ *                 lines (16 KB of D per blit)
+ *   blit_line     line mode: 64 lines of 101 pixels per unit
+ *   audio_load    the mem_read_chip loop with all four audio channels
+ *                 playing (silent) at the shortest period
+ *   chip_write_lores6  the mem_write_chip loop under 6 lowres bitplanes
  * Compare chip_lores6/chip_hires4/copper_load with micro mem_read_chip
  * (the same loop, display DMA off). The contention blocks point the copper
  * at their own list inside the timed run and turn their DMA off before
@@ -21,10 +29,13 @@
 #define CH_READ  65536UL                /* bm_mem_read: 64 KB per unit */
 #define CH_LINE  80                     /* one hires line; planes repeat it */
 #define CH_COP   40960UL                /* the three lists, ~35 KB */
-#define CH_CHIP  (CH_READ + CH_LINE + CH_COP)
+#define CH_AUD   128                    /* one sample, all four channels */
+#define CH_CHIP  (CH_READ + CH_LINE + CH_COP + CH_AUD)
 AMT_MODULE(bench_chip, 45, AMT_PH_BARE, AMT_MF_LONG, CH_CHIP, 0);
 
 ULONG bm_mem_read(ULONG, void *);
+ULONG bm_mem_write(ULONG, void *);
+ULONG bm_add_l(ULONG, void *);
 
 #define LOAD_FIRST 0x2c
 #define LOAD_LAST  0xff
@@ -113,19 +124,42 @@ static void cop_start(UWORD *list)
     CREG(0x088) = 0;                                        /* COPJMP1 */
 }
 
-static ULONG contended(UWORD *list, ULONG units)
+static ULONG contended(UWORD *list, bh_fn loop, ULONG units)
 {
     ULONG r;
     cop_start(list);
     CREG(R_DMACON) = 0x8380;                                /* SET | DMAEN | BPLEN | COPEN */
-    r = bm_mem_read(units, chip);
+    r = loop(units, chip);
     CREG(R_DMACON) = 0x0180;
     return r;
 }
 
-static ULONG ch_lores6(ULONG units, void *ctx) { (void)ctx; return contended(cop_lores6, units); }
-static ULONG ch_hires4(ULONG units, void *ctx) { (void)ctx; return contended(cop_hires4, units); }
-static ULONG ch_copper(ULONG units, void *ctx) { (void)ctx; return contended(cop_load, units); }
+static ULONG ch_lores6(ULONG units, void *ctx) { (void)ctx; return contended(cop_lores6, bm_mem_read, units); }
+static ULONG ch_hires4(ULONG units, void *ctx) { (void)ctx; return contended(cop_hires4, bm_mem_read, units); }
+static ULONG ch_copper(ULONG units, void *ctx) { (void)ctx; return contended(cop_load, bm_mem_read, units); }
+static ULONG ch_wlores6(ULONG units, void *ctx) { (void)ctx; return contended(cop_lores6, bm_mem_write, units); }
+
+/* audio_load: AUD0-3 on one silent sample at period 124, the shortest
+ * every chipset plays; their interrupt requests are cleared after */
+static ULONG ch_audio(ULONG units, void *ctx)
+{
+    ULONG smp = (ULONG)chip + CH_READ + CH_LINE + CH_COP, r;
+    int i;
+    (void)ctx;
+    for (i = 0; i < 4; i++) {
+        UWORD o = (UWORD)(0x0a0 + 0x10 * i);
+        CREG(o) = (UWORD)(smp >> 16);                       /* AUDxLCH */
+        CREG(o + 2) = (UWORD)smp;                           /* AUDxLCL */
+        CREG(o + 4) = CH_AUD / 2;                           /* AUDxLEN, words */
+        CREG(o + 6) = 124;                                  /* AUDxPER */
+        CREG(o + 8) = 0;                                    /* AUDxVOL: silent */
+    }
+    CREG(R_DMACON) = 0x820f;                                /* SET | DMAEN | AUD0-3 */
+    r = bm_mem_read(units, chip);
+    CREG(R_DMACON) = 0x000f;
+    CREG(R_INTREQ) = 0x0780;
+    return r;
+}
 
 /* irq_flood: the level-3 hook takes COPER, acknowledges it, counts */
 static volatile ULONG irq_count;
@@ -159,7 +193,7 @@ static ULONG ch_irq(ULONG units, void *ctx)
 #define BLIT_W 64
 #define BLIT_H 256
 
-static void blit(UWORD con0, ULONG src, ULONG dst)
+static void blit_go(UWORD con0, ULONG src, ULONG dst)
 {
     CREG(0x040) = con0;                                     /* BLTCON0 */
     CREG(0x042) = 0;                                        /* BLTCON1 */
@@ -172,6 +206,11 @@ static void blit(UWORD con0, ULONG src, ULONG dst)
     CREG(0x054) = (UWORD)(dst >> 16);                       /* BLTDPT */
     CREG(0x056) = (UWORD)dst;
     CREG(0x058) = (BLIT_H << 6) | BLIT_W;                   /* BLTSIZE: go */
+}
+
+static void blit(UWORD con0, ULONG src, ULONG dst)
+{
+    blit_go(con0, src, dst);
     blit_wait();
 }
 
@@ -179,6 +218,106 @@ static ULONG blit_sum(ULONG dst)
 {
     ULONG *d = (ULONG *)dst;
     return d[0] + d[BLIT_W * BLIT_H / 2 - 1] + d[1234];
+}
+
+/* blit_cpu: the CPU's work while each blit runs; from fast RAM it should
+ * hide inside the blit, from chip RAM the two share the bus */
+#define CPU_UNITS 8
+
+static ULONG ch_blit_cpu(ULONG units, void *ctx)
+{
+    ULONG src = (ULONG)chip, dst = src + 2 * BLIT_W * BLIT_H, s = 0;
+    (void)ctx;
+    CREG(R_DMACON) = 0x8240;
+    blit_wait();
+    while (units--) {
+        blit_go(0x09f0, src, dst);
+        s += bm_add_l(CPU_UNITS, 0);
+        blit_wait();
+    }
+    return s + blit_sum(dst);
+}
+
+/* blit_cookie: A = mask, B = image, C = background, D = C (64 x 128) */
+#define COOKIE_H 128
+#define COOKIE_BYTES (2UL * BLIT_W * COOKIE_H)
+
+static ULONG ch_blit_cookie(ULONG units, void *ctx)
+{
+    ULONG a = (ULONG)chip, b = a + COOKIE_BYTES, c = b + COOKIE_BYTES;
+    ULONG *d = (ULONG *)c;
+    (void)ctx;
+    CREG(R_DMACON) = 0x8240;
+    blit_wait();
+    while (units--) {
+        CREG(0x040) = 0x0fca;                               /* USEA-D, D = AB + A'C */
+        CREG(0x042) = 0;
+        CREG(0x044) = 0xffff;
+        CREG(0x046) = 0xffff;
+        CREG(0x060) = 0;                                    /* BLTCMOD */
+        CREG(0x062) = 0;                                    /* BLTBMOD */
+        CREG(0x064) = 0;
+        CREG(0x066) = 0;
+        CREG(0x048) = (UWORD)(c >> 16);                     /* BLTCPT */
+        CREG(0x04a) = (UWORD)c;
+        CREG(0x04c) = (UWORD)(b >> 16);                     /* BLTBPT */
+        CREG(0x04e) = (UWORD)b;
+        CREG(0x050) = (UWORD)(a >> 16);
+        CREG(0x052) = (UWORD)a;
+        CREG(0x054) = (UWORD)(c >> 16);
+        CREG(0x056) = (UWORD)c;
+        CREG(0x058) = (COOKIE_H << 6) | BLIT_W;
+        blit_wait();
+    }
+    return d[0] + d[COOKIE_BYTES / 4 - 1] + d[1234];
+}
+
+/* blit_line: LINE_N lines from the middle of a 320 x 256 plane, LINE_DX
+ * pixels right and 0..LINE_N-1 down (octant: x major, right and down).
+ * Every pixel is at most LINE_DX from the start, so even a blitter that
+ * steps the wrong way stays inside the plane. */
+#define LINE_N  64
+#define LINE_DX 100
+#define LINE_ROW 40
+#define LINE_X0 160
+#define LINE_Y0 128
+
+static ULONG ch_blit_line(ULONG units, void *ctx)
+{
+    ULONG plane = (ULONG)chip + 2 * BLIT_W * BLIT_H;        /* 10 KB in the D half */
+    ULONG *p = (ULONG *)plane, s = 0, i;
+    int dy;
+    (void)ctx;
+    for (i = 0; i < LINE_ROW * 256 / 4; i++)
+        p[i] = 0;
+    CREG(R_DMACON) = 0x8240;
+    blit_wait();
+    while (units--)
+        for (dy = 0; dy < LINE_N; dy++) {
+            ULONG start = plane + LINE_Y0 * LINE_ROW + (LINE_X0 >> 4) * 2;
+            WORD apt = (WORD)(4 * dy - 2 * LINE_DX);
+            CREG(0x040) = (UWORD)(((LINE_X0 & 15) << 12) | 0x0bca);  /* USEA|C|D, line minterm */
+            CREG(0x042) = (UWORD)(0x0011 | (apt < 0 ? 0x0040 : 0));  /* SUD | LINE (| SIGN) */
+            CREG(0x044) = 0xffff;
+            CREG(0x046) = 0xffff;
+            CREG(0x074) = 0x8000;                           /* BLTADAT: the pen */
+            CREG(0x072) = 0xffff;                           /* BLTBDAT: solid texture */
+            CREG(0x064) = (UWORD)(4 * (dy - LINE_DX));      /* BLTAMOD */
+            CREG(0x062) = (UWORD)(4 * dy);                  /* BLTBMOD */
+            CREG(0x060) = LINE_ROW;                         /* BLTCMOD */
+            CREG(0x066) = LINE_ROW;                         /* BLTDMOD */
+            CREG(0x050) = 0;                                /* BLTAPTH */
+            CREG(0x052) = (UWORD)apt;                       /* BLTAPTL: the error term */
+            CREG(0x048) = (UWORD)(start >> 16);
+            CREG(0x04a) = (UWORD)start;
+            CREG(0x054) = (UWORD)(start >> 16);
+            CREG(0x056) = (UWORD)start;
+            CREG(0x058) = (UWORD)(((LINE_DX + 1) << 6) | 2);
+            blit_wait();
+        }
+    for (i = 0; i < LINE_ROW * 256 / 4; i++)
+        s += p[i] * (i + 1);
+    return s;
 }
 
 static ULONG ch_blit_copy(ULONG units, void *ctx)
@@ -220,6 +359,12 @@ static const struct ch_def defs[] = {
     { "irq_flood",   206, ch_irq,       1,                       "irq"  },
     { "blit_copy",   207, ch_blit_copy, 2UL * BLIT_W * BLIT_H,   "byte" },
     { "blit_fill",   208, ch_blit_fill, 2UL * BLIT_W * BLIT_H,   "byte" },
+    { "blit_cpu",    209, ch_blit_cpu,  2UL * BLIT_W * BLIT_H,   "byte" },
+    { "blit_cookie", 213, ch_blit_cookie, COOKIE_BYTES,          "byte" },
+    { "blit_line",   214, ch_blit_line, (ULONG)LINE_N * (LINE_DX + 1), "pixel" },
+    { "audio_load",  215, ch_audio,     CH_READ,                 "byte" },
+    /* last: it overwrites the read buffer with zeroes */
+    { "chip_write_lores6", 216, ch_wlores6, CH_READ,             "byte" },
 };
 
 void amt_run_bench_chip(void)

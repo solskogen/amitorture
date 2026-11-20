@@ -118,13 +118,17 @@ runs only on a CPU or FPU that implements its instructions in hardware.
 
 - **Integer:** empty, add_l, div_w, abcd_sbcd, roxl_roxr, movem, movep, trap_rte, mul_l,
   mul_l64, div_l, div_l64, bfextu, bfffo, cas, cas2, chk2, pack_unpk, unaligned_l (MOVE.L at
-  odd addresses, 68020 and up).
+  odd addresses, 68020 and up), call_jsr (BSR/JSR + RTS pairs, 1024 calls per `count`).
 - **System:** custom_read, cia_read, move16 (68040 and up).
 - **Memory:** mem_read_*, mem_write_* and mem_copy_* on chip and fast RAM (mem_read also on
-  ROM), in MOVEM.L bursts: 64 KB read or written per `count`, 32 KB copied.
+  ROM), in MOVEM.L bursts: 64 KB read or written per `count`, 32 KB copied. mem_read_slow
+  reads "slow" RAM at $C00000 (e.g. an A500 trapdoor card), and is skipped on a machine
+  without it.
 - **JIT:** dispatch (a bytecode interpreter's jump-table loop, 1024 dispatches per `count`);
   smc_patch (patches an immediate in code, flushes the instruction cache, runs it: the cost
-  of self-modifying code); add_l_nocache (add_l with the instruction cache off, 68020 and up).
+  of self-modifying code); add_l_nocache (add_l with the instruction cache off, 68020 and up);
+  code_big (8192 ADD.Ls in one straight 16 KB loop: bigger than any instruction cache, and a
+  large block for a JIT to translate).
 - **FPU:** fadd, fmul, fdiv, fsqrt, frem, fscale, fintrz, fgetexp, fsin, fatan, fetox,
   flogn, fmovecr, fmove_p_in, fmove_p_out, fmovem.
 
@@ -201,6 +205,11 @@ sets up its own display and restores the bare screen after.
 | `irq_flood` | 206 | irq | a level-3 interrupt requested through INTREQ, taken and acknowledged: the round trip |
 | `blit_copy` | 207 | byte | blitter A→D copy, 64 words × 256 lines (32 KB per `count`) |
 | `blit_fill` | 208 | byte | blitter D-only fill, same size |
+| `blit_cpu` | 209 | byte | the `blit_copy` blit with the CPU running add_l at the same time: blitter vs CPU on the bus. On a machine without fast RAM the CPU code runs from chip RAM too |
+| `blit_cookie` | 213 | byte | blitter A/B/C→D cookie-cut (minterm `$CA`), 64 words × 128 lines (16 KB per `count`) |
+| `blit_line` | 214 | pixel | blitter line mode: 64 lines of 101 pixels per `count` |
+| `audio_load` | 215 | byte | mem_read on chip RAM with all four audio channels playing (volume 0, so it is silent) |
+| `chip_write_lores6` | 216 | byte | mem_write on chip RAM under a 6-plane lores display |
 
 Compare `chip_*` and `copper_load` with `mem_read_chip`, which runs with the display off.
 

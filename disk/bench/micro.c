@@ -11,11 +11,14 @@
 
 #define BM_MEM_BYTES  4096
 #define BM_READ_BYTES 65536UL
-AMT_MODULE(bench_micro, 40, AMT_PH_BARE, AMT_MF_LONG, BM_READ_BYTES, BM_MEM_BYTES + BM_READ_BYTES);
+typedef char bm_slow_fits[BM_READ_BYTES <= AMT_SLOW_POOL ? 1 : -1];
+AMT_MODULE(bench_micro, 40, AMT_PH_BARE, AMT_MF_LONG | AMT_MF_SLOW_POOL, BM_READ_BYTES, BM_MEM_BYTES + BM_READ_BYTES);
 
 ULONG bm_mem_read(ULONG, void *);
 ULONG bm_empty(ULONG, void *);
 ULONG bm_add_l(ULONG, void *);
+ULONG bm_code_big(ULONG, void *);
+ULONG bm_call_jsr(ULONG, void *);
 ULONG bm_div_w(ULONG, void *);
 ULONG bm_abcd_sbcd(ULONG, void *);
 ULONG bm_roxl_roxr(ULONG, void *);
@@ -82,11 +85,12 @@ ULONG bm_flush_mode;
 #define M_CHIP    0x2000   /* memory read, chip RAM, display DMA off */
 #define M_FAST    0x4000   /* memory read, fast RAM */
 #define M_ROM     0x8000   /* memory read, Kickstart ROM */
+#define M_SLOW    0x10000UL /* memory read, $C00000 slow RAM (amt_slow_pool) */
 
 struct bm_def {
     const char *name;
     UWORD id;
-    UWORD flags;
+    ULONG flags;
     bh_fn fn;
     UWORD check;           /* V_*: the checksum the block must return */
 };
@@ -99,6 +103,8 @@ struct bm_def {
 #define V_FADD  4          /* fp0 = 1.5 + 512 per unit */
 #define V_FMUL  5          /* fp0 = 1.5 * 2 * 0.5 */
 #define V_SMC   6          /* d0 = the patched immediates, d1 = 63 per unit */
+#define V_BIG   7          /* d0 = 8192 per unit, d1 = 1 */
+#define V_CALL  8          /* d0 + d1 = 1024 per unit */
 
 /* Plan ids are part of the baseline format: never reuse or renumber one.
  * Retired: 11 movec_vbr, 22 pmove_tc, 24 movec_pcr, 48 fsave_frestore. */
@@ -151,6 +157,9 @@ static const struct bm_def defs[] = {
     { "dispatch",      50, 0,                       bm_dispatch, V_NONE },
     { "smc_patch",     51, 0,                       bm_smc_patch, V_SMC },
     { "add_l_nocache", 52, M_020 | M_NOICACHE,      bm_add_l, V_ADD },
+    { "code_big",      53, 0,                       bm_code_big, V_BIG },
+    { "call_jsr",      54, 0,                       bm_call_jsr, V_CALL },
+    { "mem_read_slow", 55, M_SLOW,                  bm_mem_read, V_NONE },
 };
 #define N_DEFS (sizeof(defs) / sizeof(defs[0]))
 
@@ -174,6 +183,8 @@ static const char *skip_why(const struct bm_def *d)
         return "chip-bus RAM (chip or $C00000-$DBFFFF slow RAM) has no indivisible read-modify-write cycle";
     if ((d->flags & M_FAST) && amt_any_pool_on_chip_bus())
         return "no fast RAM";
+    if ((d->flags & M_SLOW) && !amt_slow_pool())
+        return "no slow RAM ($C00000), or not 64 KB of it free";
     return 0;
 }
 
@@ -181,10 +192,12 @@ static ULONG per_unit(const struct bm_def *d)
 {
     if (d->flags & M_COPY)
         return BM_READ_BYTES / 2;
-    if (d->flags & (M_CHIP | M_FAST | M_ROM))
+    if (d->flags & (M_CHIP | M_FAST | M_ROM | M_SLOW))
         return BM_READ_BYTES;
     if (d->flags & M_EMPTY)
         return 16;
+    if (d->fn == bm_code_big)
+        return 8192;
     if (d->fn == bm_smc_patch)
         return 1;                   /* one patch + flush + 64 instructions */
     return (d->flags & M_HALF) ? 512 : 1024;
@@ -244,6 +257,8 @@ static int check(void *ctx, ULONG *sum)
     (void)ctx;
     switch (cur->check) {
     case V_ADD:  want = cur_count * 1024 + 1; break;
+    case V_BIG:  want = cur_count * 8192 + 1; break;
+    case V_CALL: want = cur_count * 1024; break;
     case V_MUL:  want = 0x12345678UL + 0x2545f491UL + 0x41444c71UL; break;
     case V_DIVW: want = 0x03e80bb8UL + 21846; break;
     case V_FADD:
@@ -287,6 +302,8 @@ void amt_run_bench_micro(void)
     bh_begin();
     fill((ULONG *)chip, BM_READ_BYTES, 1);
     fill((ULONG *)(any + BM_MEM_BYTES), BM_READ_BYTES, 1);
+    if (amt_slow_pool())
+        fill((ULONG *)amt_slow_pool(), BM_READ_BYTES, 1);
     old_trap = amt_vec_set(32, bm_rte);
     bm_flush_mode = AMT_CPU() >= AMT_CPU_68EC040 ? 2 : AMT_CPU() >= AMT_CPU_68EC020 ? 1 : 0;
     for (i = 0; i < N_DEFS; i++) {
@@ -305,9 +322,11 @@ void amt_run_bench_micro(void)
             b.verify = d->check ? check : 0;
         }
         b.per = per_unit(d);
-        b.unit = (d->flags & (M_CHIP | M_FAST | M_ROM)) ? "byte" : "insn";
+        b.unit = (d->flags & (M_CHIP | M_FAST | M_ROM | M_SLOW)) ? "byte" : "insn";
         if (d->fn == bm_smc_patch)
             b.unit = "patch";
+        else if (d->fn == bm_call_jsr)
+            b.unit = "call";
         else if (d->fn == bm_dispatch)
             b.unit = "dispatch";
         b.mem = pool_kind();
@@ -315,6 +334,9 @@ void amt_run_bench_micro(void)
         if (d->flags & M_CHIP) {
             b.ctx = chip;
             b.mem = "chip";
+        } else if (d->flags & M_SLOW) {
+            b.ctx = amt_slow_pool();
+            b.mem = "slow";
         } else if (d->flags & M_FAST)
             b.ctx = any + BM_MEM_BYTES;
         else if (d->flags & M_ROM) {

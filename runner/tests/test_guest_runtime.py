@@ -177,6 +177,8 @@ typedef void *APTR;
 #define AMT_CPU_68000 0
 #define AMT_CPU() cpu
 #define BARE_STACK 32768
+#define AMT_MF_SLOW_POOL 0x0010
+#define AMT_SLOW_POOL 65536UL
 typedef const char *CONST_STRPTR;
 struct Library { int unused; };
 static void *amt_bootio;
@@ -198,7 +200,8 @@ static struct { struct { struct Node *lh_Head; } MemList; } sys, *SysBase = &sys
         source += r"""
 static struct mem_reg mem_regs[MEM_MAXREG];
 static LONG mem_nreg, mem_os_ran;
-static UBYTE *chip_pool, *any_pool, *stack_mem, *chip_alloc, *any_alloc;
+static UBYTE *chip_pool, *any_pool, *stack_mem, *chip_alloc, *any_alloc, *slow_alloc, *slow_pool;
+static struct MemHeader *slow_mh;
 static ULONG chip_size, any_size;
 static int any_is_chip, cpu;
 static UWORD amt_bus_frame_68000;
@@ -217,9 +220,10 @@ struct amt_mbox {
 };
 static volatile struct amt_mbox *amt_mbox;
 static UBYTE *mbox_alloc;
-struct amt_module { ULONG chip, any; int phase; };
-static const struct amt_module os = { 0, 0, AMT_PH_OS };
-static const struct amt_module bare = { 64, 80, AMT_PH_BARE };
+struct amt_module { ULONG chip, any; int phase; UWORD flags; };
+static const struct amt_module os = { 0, 0, AMT_PH_OS, 0 };
+static const struct amt_module os_slow = { 0, 0, AMT_PH_OS, AMT_MF_SLOW_POOL };
+static const struct amt_module bare = { 64, 80, AMT_PH_BARE, 0 };
 static const struct amt_module *amt_modules[] = { &os, &bare };
 static int amt_n_modules = 2;
 static struct {
@@ -320,7 +324,7 @@ static void ser_comment(const char *a, const char *b, const char *c, const char 
 { (void)a; (void)b; (void)c; (void)d; (void)w; }
 """
         source += "\n".join(function(mod, name) for name in (
-            "amt_on_return", "free_test_memory", "amt_return_cleanup",
+            "amt_on_return", "free_test_memory", "alloc_slow", "amt_return_cleanup",
             "quiesce", "skip_all_oom", "amt_run_modules", "amt_abort_fatal"))
         source += "\n".join(function(out, name) for name in ("mbox_init", "mbox_close"))
         source += "\n".join(function(memory, name) for name in (
@@ -351,6 +355,20 @@ int main(int argc, char **argv)
         assert(freed == 3 && !chip_pool && !any_pool && !any_alloc && !chip_alloc);
         amt_return_cleanup();
         assert(freed == 3);
+        break;
+    case 'w':
+        regions[0].mh_Node.ln_Succ = &regions[1].mh_Node;
+        regions[1].mh_Node.ln_Succ = &regions[2].mh_Node;
+        regions[0].mh_Lower = (APTR)0x00080000UL;
+        regions[1].mh_Lower = (APTR)0x00c00000UL;
+        SysBase->MemList.lh_Head = &regions[0].mh_Node;
+        amt_modules[0] = &os_slow;
+        assert(amt_run_modules() == 0);
+        assert(allocated == 4 && slow_mh == &regions[1] && allocations[2].owner == &regions[1]);
+        assert(allocations[2].size == AMT_SLOW_POOL + 16);
+        assert(slow_pool && slow_pool != slow_alloc && ((ULONG)slow_pool & 15) == 0 && !forbidden);
+        amt_return_cleanup();
+        assert(freed == 4 && !slow_pool && !slow_alloc && !slow_mh && !forbidden);
         break;
     case '1':
     case '2':
@@ -458,7 +476,7 @@ int main(int argc, char **argv)
                        capture_output=True, text=True)
 
     def test_cleanup_allocation_paths(self):
-        for scenario in ("p", "q", "f", "1", "2", "3", "c", "m", "n", "r", "s", "t", "z"):
+        for scenario in ("p", "q", "f", "w", "1", "2", "3", "c", "m", "n", "r", "s", "t", "z"):
             with self.subTest(scenario=scenario):
                 subprocess.run([str(self.binary), scenario], check=True,
                                capture_output=True, text=True)

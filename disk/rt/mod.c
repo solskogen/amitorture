@@ -55,7 +55,8 @@ static const char *oom_why;         /* not enough memory: every module skips */
 static ULONG m_pass, m_fail, m_skip, m_untestable;
 static ULONG case_no;
 static UBYTE *chip_pool, *any_pool, *stack_mem;
-static UBYTE *chip_alloc, *any_alloc;
+static UBYTE *chip_alloc, *any_alloc, *slow_alloc, *slow_pool;
+static struct MemHeader *slow_mh;
 static ULONG chip_size, any_size;
 static int any_is_chip;
 #define BARE_STACK 32768
@@ -90,8 +91,14 @@ static void free_test_memory(void)
         FreeMem(any_alloc, any_size + 16);
     if (chip_alloc)
         FreeMem(chip_alloc, chip_size + 16);
-    stack_mem = any_alloc = chip_alloc = 0;
-    chip_pool = any_pool = 0;
+    if (slow_alloc) {
+        Forbid();
+        Deallocate(slow_mh, slow_alloc, AMT_SLOW_POOL + 16);
+        Permit();
+    }
+    stack_mem = any_alloc = chip_alloc = slow_alloc = 0;
+    chip_pool = any_pool = slow_pool = 0;
+    slow_mh = 0;
     chip_size = any_size = 0;
     any_is_chip = 0;
 }
@@ -201,7 +208,29 @@ int amt_any_pool_on_chip_bus(void)
     ULONG addr = (ULONG)any_pool;
     return any_is_chip || (addr >= 0x00c00000UL && addr < 0x00dc0000UL);
 }
+void *amt_slow_pool(void) { return slow_pool; }
 volatile ULONG *amt_vbr(void) { return vbr_tab; }
+
+/* AllocMem has no attribute for "slow" RAM (it is MEMF_FAST|MEMF_PUBLIC like real fast RAM),
+ * so take the block from the MemHeader that lies in $C00000-$DBFFFF. */
+static void alloc_slow(void)
+{
+    struct MemHeader *mh;
+    Forbid();
+    for (mh = (struct MemHeader *)SysBase->MemList.lh_Head; mh->mh_Node.ln_Succ;
+         mh = (struct MemHeader *)mh->mh_Node.ln_Succ) {
+        ULONG lo = (ULONG)mh->mh_Lower;
+        if (lo < 0x00c00000UL || lo >= 0x00dc0000UL)
+            continue;
+        slow_alloc = Allocate(mh, AMT_SLOW_POOL + 16);
+        if (slow_alloc) {
+            slow_mh = mh;
+            slow_pool = (UBYTE *)(((ULONG)slow_alloc + 15) & ~15UL);
+            break;
+        }
+    }
+    Permit();
+}
 
 void amt_srand(ULONG seed) { rng = seed ? seed : 0x2545f491UL; }
 ULONG amt_rand(void)
@@ -993,7 +1022,7 @@ static int skip_all_oom(const char *why)
 /* ------------------------------------------------------------ entry */
 int amt_run_modules(void)
 {
-    int i, any_bare = 0;
+    int i, any_bare = 0, want_slow = 0;
     amt_bus_frame_68000 = AMT_CPU() == AMT_CPU_68000;
 
     for (i = 0; i < amt_n_modules; i++) {
@@ -1006,6 +1035,8 @@ int amt_run_modules(void)
             any_size = m->any;
         if (m->phase == AMT_PH_BARE)
             any_bare = 1;
+        if (m->flags & AMT_MF_SLOW_POOL)
+            want_slow = 1;
     }
     if (chip_size) {
         chip_alloc = AllocMem(chip_size + 16, MEMF_CHIP | MEMF_CLEAR);
@@ -1024,6 +1055,8 @@ int amt_run_modules(void)
         any_is_chip = (TypeOfMem(any_alloc) & MEMF_CHIP) != 0;
         any_pool = (UBYTE *)(((ULONG)any_alloc + 15) & ~15UL);
     }
+    if (want_slow)
+        alloc_slow();
 
     if (any_bare) {
         stack_mem = AllocMem(BARE_STACK, MEMF_ANY | MEMF_CLEAR);

@@ -59,6 +59,8 @@ BMF_OUT	macro				; FP0-FP3 as singles, then as BM_OUT
 	xdef	_bm_vbl_poll
 	xdef	_bm_empty
 	xdef	_bm_add_l
+	xdef	_bm_code_big
+	xdef	_bm_call_jsr
 	xdef	_bm_div_w
 	xdef	_bm_abcd_sbcd
 	xdef	_bm_roxl_roxr
@@ -324,6 +326,41 @@ _bm_mem_read:
 	add.l	a1,d0
 	add.l	a2,d0
 	BM_OUT
+
+;--- add_l with a body too big for any instruction cache: 8192 ADD.L
+; (16 KB) per unit, straight-line, so every instruction is fetched from
+; memory on a 68020/68030 (256 bytes), 68040 (4 KB) and 68060 (8 KB), and a
+; JIT translates one long block. d0 = 8192 per unit, d1 = 1.
+_bm_code_big:
+	BM_IN
+	moveq	#1,d1
+.o:
+	rept	8192
+	add.l	d1,d0
+	endr
+	subq.l	#1,d6
+	bne.w	.o			; 16 KB back
+	BM_OUT
+
+;--- subroutine calls: BSR.W and JSR (An), each to a one-instruction
+; subroutine and RTS; 1024 calls per unit. d0 + d1 = 1024 per unit.
+_bm_call_jsr:
+	BM_IN
+	lea	cj_b(pc),a1
+.o:	moveq	#31,d7
+.i:
+	rept	16
+	bsr.w	cj_a
+	jsr	(a1)
+	endr
+	dbf	d7,.i
+	subq.l	#1,d6
+	bne	.o
+	BM_OUT
+cj_a:	addq.l	#1,d0
+	rts
+cj_b:	addq.l	#1,d1
+	rts
 
 ;--- memory write bandwidth: 64 KB per unit, four MOVEM.L of 8 longs per
 ; iteration, downwards from mem + 64 KB. The data is constant (zeroes).
