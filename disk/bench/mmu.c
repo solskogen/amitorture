@@ -273,6 +273,20 @@ static void try_setup(void)
     tried = 1;
 }
 
+/* Some emulator configurations report a 68040/68060 MMU but don't translate
+ * (e.g. Amiberry with mmu_model=0): the MMU registers accept our tables and
+ * the window then reads unmapped space. Read through it once first. */
+static int translates;
+static void try_translate(void)
+{
+    use(tc_on);
+    bmm_keep = 1;
+    bmm_on_c();
+    translates = VL(W) == VL(P) && VL(W + 0x3030) == VL(P + 0x3030);
+    bmm_off_c();
+    bmm_keep = 0;
+}
+
 void amt_run_bench_mmu(void)
 {
     static const ULONG wins[6] = { 0xae000000UL, 0x6e000000UL, 0x2e000000UL,
@@ -390,6 +404,15 @@ void amt_run_bench_mmu(void)
     r_pt.expect = fam == 6 ? P : W;
 
     bmm_setup();
+    translates = 0;
+    if (amt_try(try_translate) || !translates) {
+        bmm_off_c();
+        bmm_keep = 0;
+        bmm_restore();
+        skip_all("the MMU accepted the tables but does not translate addresses");
+        bh_end();
+        return;
+    }
     old2 = amt_vec_set(2, bmm_berr);
     bmm_old2 = A(old2);
     for (k = 0; k < 5; k++)

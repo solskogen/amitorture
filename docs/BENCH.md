@@ -179,6 +179,9 @@ translation tables in its pool and maps a 2 MB test window at a free logical add
 transparent translation register covers the window, it is cleared while the MMU is on, and its
 cache mode is copied into the pages. All of it is undone after each run. It is skipped on EC
 CPUs, on a 68020 + 68851, and when the MMU is already enabled (its tables belong to someone else).
+Before timing, it reads the window once with the MMU on and compares it with the physical pages.
+If they differ, the MMU registers work but nothing is translated (e.g. Amiberry's `68040nommu`
+setups, `mmu_model=0`), so every block is skipped with that reason instead of failing.
 
 | Block | Unit | What |
 |---|---|---|
