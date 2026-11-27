@@ -12,6 +12,7 @@ mappings:
       cases: [copper.*dang*]          # fnmatch globs over "<mod>.<case>" keys
       entries: [*-rtg-picasso4*]      # optional: only cases from these entries count
       parity: jit                    # optional: needs a completed engine comparison
+                                     # (jit, threaded, softfloat or compat)
       partial: why only partly        # optional: covered at best partly
       not_covered: why                # optional: no test can cover it (stated reason)
       needs: what hardware/config it needs (text)
@@ -115,7 +116,7 @@ def parse(text):
                 it[k] = [it[k]]
         if not it.get("cases") and not it.get("not_covered"):
             raise ValueError(f"catalogue item {it['id']}: needs cases or not_covered")
-        if "parity" in it and it["parity"] not in ("jit", "threaded", "softfloat"):
+        if "parity" in it and it["parity"] not in ("jit", "threaded", "softfloat", "compat"):
             raise ValueError(f"catalogue item {it['id']}: unknown parity kind {it['parity']!r}")
     return items
 

@@ -22,6 +22,9 @@ engine's:
   softfloat  fpu_softfloat=true; compared and reported, not enforced (the
              native FPU on this host is 64-bit double, softfloat is 80-bit
              extended, so results may legitimately differ)
+  compat     not generated here: parity.compat_peers pairs interpreter
+             entries that differ only in cpu_compatible and enforces
+             parity on the FPU dense grid (fpu.grid_*) only
 
 Where Amiberry does not support a combination (MMU with JIT, JIT with
 cycle-exact, threaded CPU with cycle-exact, FPU on a 68000 ...)
@@ -394,8 +397,8 @@ STANDARD = [
     # CPU variants
     ("A2000", "68010", "none", "compat", False, ("thr",)),
     ("A1200", "68020", "68881", "fast", False, ("jit",)),
-    ("A1200", "68020", "68882", "fast", False, ("jit",)),
-    ("A4000", "68EC030", "68882", "fast", False, ("jit",)),
+    ("A1200", "68020", "68882", "fast", False, ("jit", "sf")),
+    ("A4000", "68EC030", "68882", "fast", False, ("jit", "sf")),
     ("A4000", "68030", "68882", "fast", False, ()),
     ("A4000", "68EC040", "none", "fast", False, ("jit",)),
     ("A4000", "68LC040", "none", "fast", False, ()),
@@ -403,7 +406,7 @@ STANDARD = [
     ("A4000", "68EC060", "none", "fast", False, ("jit",)),
     ("A4000", "68LC060", "none", "fast", False, ()),
     ("A4000", "68060", "internal", "fast", False, ()),
-    ("A4000", "68060nommu", "internal", "fast", False, ("jit",)),
+    ("A4000", "68060nommu", "internal", "fast", False, ("jit", "sf")),
     # core modes on 020+
     ("A1200", "68020", "none", "compat", False, ("thr",)),
     ("A1200", "68020", "none", "ce", False, ()),

@@ -88,6 +88,19 @@
   entries: [*-jit*]
   parity: jit
 
+- id: cpu.fpu_grid_jit_parity
+  area: CPU
+  what: FPU dense grid (28 arithmetic opmodes x operand classes x 16 FPCR modes) identical under the JIT (compfpu=false) and the interpreter on the softfloat core
+  cases: [fpu.grid_*]
+  entries: [*-jit-sf*, *-jit-nocompfpu*]
+  parity: jit
+
+- id: cpu.fpu_grid_core_parity
+  area: CPU
+  what: FPU dense grid identical on the fast and the compatible CPU core (cpu_compatible, interpreter)
+  cases: [fpu.grid_*]
+  parity: compat
+
 # ----------------------------------------------------------------- Agnus/Alice
 - id: agnus.dma_slots
   area: Agnus/Alice

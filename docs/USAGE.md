@@ -42,7 +42,7 @@ Add `--warp auto` to run the CPU/FPU/MMU disks warped; coverage and assertions a
 | Matrix | Entries | What it adds |
 |---|---|---|
 | `smoke` | 16 | one machine per CPU class and chipset |
-| `standard` | 145 | every CPU/FPU variant, every RTG, sound and network board, Gayle/PCMCIA, RTC boards, SCSI controllers, MMU configs, CD32, CDTV |
+| `standard` | 151 | every CPU/FPU variant, every RTG, sound and network board, Gayle/PCMCIA, RTC boards, SCSI controllers, MMU configs, CD32, CDTV |
 | `full` | 583 | every JIT sub-option, threaded and softfloat twins |
 
 `python3 -m amitorture matrix --matrix full --plan` prints a plan and its estimated host time; measured times are in [RUNNER.md "Plans"](RUNNER.md#plans-every-check-once---plan-on-the-default). The time scales with the emulator slots, and narrowing adds up to its budget (`--narrow-budget`, 2 h by default) when something fails.

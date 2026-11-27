@@ -1118,6 +1118,332 @@ static void case_const_regs(void)
     amt_case_close();
 }
 
+/* ------------------------------------------------------------ dense grid
+ * grid_<op>: the 28 opmodes Amiberry's exact FPU core runs through its fast
+ * path (fp_exact_fast_arith(), interpreter and JIT helper) over a fixed
+ * operand grid (fpu_grid.s): sources FP1 and (A0).X/.S/.D/.L, every FPCR
+ * rounding mode x precision, enables clear. There is no reference for every
+ * corner on every FPU: the record carries hashes of every result (FP0, FPSR,
+ * exception vector), which parity compares across engines and FPU cores.
+ * A golden subset (exact FMOVE/FABS/FNEG/FTST of zeros, infinities and
+ * normals) is checked against the manual's result. */
+struct gblk {
+    ULONG stub, src, sstride, nsrc, dst, ndst, dstep, dphase, fpcr;
+    ULONG *rec;
+    ULONG isreg, hash, ntrap, nrec;
+};
+ULONG fpu_grid_block(struct gblk *b);
+void fpu_grid_trap(void);
+extern const UWORD fpu_grid_stubs[];
+extern const ULONG fpu_grid_x[], fpu_grid_s[], fpu_grid_d[], fpu_grid_l[];
+extern const ULONG fpu_grid_pi[], fpu_grid_fpsr_in[];
+
+#define GRID_NX 54
+#define GRID_OPS 28
+#define GRID_MODES 5
+/* dyadic ops: source i meets the destinations j = (i + FPCR index) mod K,
+ * +K, ...: every (source, destination) pair runs in 16/K FPCR settings */
+#define GRID_STEP 1
+#define GRID_STEP_QUICK 4
+#define FNV_BASIS 0x811c9dc5UL
+#define FNV_PRIME 0x01000193UL
+
+enum { GG_NONE, GG_MOVE, GG_ABS, GG_NEG, GG_TST };
+struct gop { const char *name; UBYTE opm, dyadic, golden; };
+static const struct gop grid_ops[GRID_OPS] = {   /* the order of GOPS in fpu_grid.s */
+    { "grid_fmove", 0x00, 0, GG_MOVE }, { "grid_fsmove", 0x40, 0, GG_MOVE }, { "grid_fdmove", 0x44, 0, GG_MOVE },
+    { "grid_fadd", 0x22, 1, 0 }, { "grid_fsadd", 0x62, 1, 0 }, { "grid_fdadd", 0x66, 1, 0 },
+    { "grid_fsub", 0x28, 1, 0 }, { "grid_fssub", 0x68, 1, 0 }, { "grid_fdsub", 0x6c, 1, 0 },
+    { "grid_fmul", 0x23, 1, 0 }, { "grid_fsmul", 0x63, 1, 0 }, { "grid_fdmul", 0x67, 1, 0 },
+    { "grid_fdiv", 0x20, 1, 0 }, { "grid_fsdiv", 0x60, 1, 0 }, { "grid_fddiv", 0x64, 1, 0 },
+    { "grid_fsqrt", 0x04, 0, 0 }, { "grid_fssqrt", 0x41, 0, 0 }, { "grid_fdsqrt", 0x45, 0, 0 },
+    { "grid_fabs", 0x18, 0, GG_ABS }, { "grid_fsabs", 0x58, 0, GG_ABS }, { "grid_fdabs", 0x5c, 0, GG_ABS },
+    { "grid_fneg", 0x1a, 0, GG_NEG }, { "grid_fsneg", 0x5a, 0, GG_NEG }, { "grid_fdneg", 0x5e, 0, GG_NEG },
+    { "grid_fcmp", 0x38, 1, 0 }, { "grid_ftst", 0x3a, 0, GG_TST },
+    { "grid_fint", 0x01, 0, 0 }, { "grid_fintrz", 0x03, 0, 0 },
+};
+struct gmode { const char *name; const ULONG *tab; UBYTE stride, n, isreg; };
+static const struct gmode grid_modes[GRID_MODES] = {
+    { "reg", fpu_grid_x, 12, GRID_NX, 1 }, { "x", fpu_grid_x, 12, GRID_NX, 0 },
+    { "s", fpu_grid_s, 4, 19, 0 }, { "d", fpu_grid_d, 8, 20, 0 }, { "l", fpu_grid_l, 4, 9, 0 },
+};
+static const int grid_vecs[] = { 11, 13, 48, 49, 50, 51, 52, 53, 54, 55, 60 };
+#define GRID_NVEC (sizeof grid_vecs / sizeof grid_vecs[0])
+
+static ULONG grid_rec[GRID_NX * 5];
+
+static ULONG fnv(ULONG h, ULONG v)
+{
+    return (h ^ v) * FNV_PRIME;
+}
+
+/* The source as an extended value if it is +-0, +-inf or a normal number
+ * (NaNs, denormals and unnormals have no golden expectation): x[3] in the
+ * memory format, infinities with a zero mantissa. Returns 0 otherwise. */
+static int grid_src_ext(int m, ULONG i, ULONG *x)
+{
+    const ULONG *p = (const ULONG *)((const UBYTE *)grid_modes[m].tab + i * grid_modes[m].stride);
+    ULONG v = p[0], be, f;
+    x[1] = x[2] = 0;
+    switch (m) {
+    case 0: case 1:
+        be = (v >> 16) & 0x7fff;
+        x[0] = v & 0xffff0000UL;
+        if (be == 0x7fff)
+            return !(p[1] & 0x7fffffffUL) && !p[2];
+        if (be == 0)
+            return !p[1] && !p[2];
+        if (!(p[1] & 0x80000000UL))
+            return 0;
+        x[1] = p[1];
+        x[2] = p[2];
+        return 1;
+    case 2:
+        be = (v >> 23) & 0xff;
+        f = v & 0x7fffff;
+        x[0] = v & 0x80000000UL;
+        if (be == 0xff || be == 0) {
+            if (f)
+                return 0;
+            if (be)
+                x[0] |= 0x7fff0000UL;
+            return 1;
+        }
+        x[0] |= (be - 127 + 16383) << 16;
+        x[1] = 0x80000000UL | (f << 8);
+        return 1;
+    case 3:
+        be = (v >> 20) & 0x7ff;
+        f = v & 0xfffff;
+        x[0] = v & 0x80000000UL;
+        if (be == 0x7ff || be == 0) {
+            if (f || p[1])
+                return 0;
+            if (be)
+                x[0] |= 0x7fff0000UL;
+            return 1;
+        }
+        x[0] |= (be - 1023 + 16383) << 16;
+        x[1] = 0x80000000UL | (f << 11) | (p[1] >> 21);
+        x[2] = p[1] << 11;
+        return 1;
+    default: {
+        ULONG a = v, n = 0;
+        x[0] = 0;
+        if (!v)
+            return 1;
+        if (v & 0x80000000UL)
+            a = -v;
+        while (!(a & 0x80000000UL)) {
+            a <<= 1;
+            n++;
+        }
+        x[0] = (v & 0x80000000UL) | ((16383 + 31 - n) << 16);
+        x[1] = a;
+        return 1;
+    }
+    }
+}
+
+/* Golden record of test i of a monadic block (M68000PM FMOVE/FABS/FNEG/FTST
+ * and the 040/060 FSxxx/FDxxx forms): an exact operand is not changed but
+ * for its sign (FTST: FP0 stays), the condition codes come from the result
+ * (N = sign, also of zeros and infinities; Z; I), the quotient byte and the
+ * accrued byte are not affected, the exception byte is cleared, no trap.
+ * Exact: representable in the rounding precision (FPCR, or S/D of the
+ * opmode) including the exponent range. Returns 0 if no expectation. */
+static int grid_expect(const struct gop *op, int m, ULONG i, ULONG fpcr, ULONG *e)
+{
+    ULONG x[3], be, cc = 0;
+    long ex;
+    int prec;
+    if (!grid_src_ext(m, i, x))
+        return 0;
+    if (op->opm & 0x40)
+        prec = op->opm & 4 ? 53 : 24;
+    else if (op->golden == GG_TST)
+        prec = 64;
+    else
+        switch ((fpcr >> 6) & 3) {
+        case 0: prec = 64; break;
+        case 1: prec = 24; break;
+        case 2: prec = 53; break;
+        default: return 0;          /* undefined precision setting */
+        }
+    be = (x[0] >> 16) & 0x7fff;
+    ex = (long)be - 16383;
+    if (be && be != 0x7fff && prec == 24 && (ex < -126 || ex > 127 || x[2] || (x[1] & 0xff)))
+        return 0;
+    if (be && be != 0x7fff && prec == 53 && (ex < -1022 || ex > 1023 || (x[2] & 0x7ff)))
+        return 0;
+    if (x[0] & 0x80000000UL)
+        cc |= 0x08000000UL;
+    if (!be)
+        cc |= 0x04000000UL;
+    if (be == 0x7fff)
+        cc |= 0x02000000UL;
+    e[0] = x[0];
+    e[1] = x[1];
+    e[2] = x[2];
+    if (op->golden == GG_ABS)
+        e[0] &= 0x7fffffffUL;
+    else if (op->golden == GG_NEG)
+        e[0] ^= 0x80000000UL;
+    else if (op->golden == GG_TST) {
+        e[0] = fpu_grid_pi[0];
+        e[1] = fpu_grid_pi[1];
+        e[2] = fpu_grid_pi[2];
+    }
+    if (op->golden != GG_TST)
+        cc = (cc & ~0x08000000UL) | (e[0] & 0x80000000UL ? 0x08000000UL : 0);
+    e[3] = (fpu_grid_fpsr_in[i % 3] & 0x00ff00f8UL) | cc;
+    e[4] = 0;
+    return 1;
+}
+
+static int grid_rec_ok(const ULONG *e, const ULONG *g)
+{
+    ULONG jm = ((e[0] >> 16) & 0x7fff) == 0x7fff ? 0x7fffffffUL : 0xffffffffUL;  /* j bit of an infinity */
+    return g[0] == e[0] && ((g[1] ^ e[1]) & jm) == 0 && g[2] == e[2] && g[3] == e[3] && g[4] == e[4];
+}
+
+static void grid_json_rec(const char *key, const ULONG *r)
+{
+    json_obj(key);
+    json_x("res", r);
+    json_hex("fpsr", r[3]);
+    json_int("vector", (long)r[4]);
+    json_obj_end();
+}
+
+static void grid_json_src(int m, ULONG i)
+{
+    const ULONG *p = (const ULONG *)((const UBYTE *)grid_modes[m].tab + i * grid_modes[m].stride);
+    char b[20], *q;
+    if (m <= 1) {
+        json_x("src", p);
+        return;
+    }
+    q = hx(b, p[0], 8);
+    if (m == 3)
+        hx(q, p[1], 8);
+    json_str("src", b);
+}
+
+static void case_grid(int k, ULONG step)
+{
+    const struct gop *op = &grid_ops[k];
+    ULONG mh[GRID_MODES], fh[16], h = FNV_BASIS, tests = 0, traps = 0, nbad = 0, ngold = 0;
+    ULONG bad_e[5], bad_g[5], bad_fpcr = 0, bad_i = 0;
+    int m, f, bad_m = 0, gold = op->golden && !((op->opm & 0x40) && (fm & FM_6888X));
+    struct gblk b;
+    char hb[12];
+
+    for (m = 0; m < GRID_MODES; m++)
+        mh[m] = FNV_BASIS;
+    for (f = 0; f < 16; f++)
+        fh[f] = FNV_BASIS;
+    for (m = 0; m < GRID_MODES; m++)
+        for (f = 0; f < 16; f++) {
+            ULONG bh, i;
+            b.stub = (ULONG)&fpu_grid_stubs[(m * GRID_OPS + k) * 4];
+            b.src = (ULONG)grid_modes[m].tab;
+            b.sstride = grid_modes[m].stride;
+            b.nsrc = grid_modes[m].n;
+            b.isreg = grid_modes[m].isreg;
+            if (op->dyadic) {
+                b.dst = (ULONG)fpu_grid_x;
+                b.ndst = GRID_NX;
+                b.dstep = step;
+                b.dphase = (ULONG)f;
+            } else {
+                b.dst = (ULONG)fpu_grid_pi;
+                b.ndst = 1;
+                b.dstep = 1;
+                b.dphase = 0;
+            }
+            b.fpcr = (ULONG)f << 4;
+            b.rec = gold ? grid_rec : 0;
+            b.hash = FNV_BASIS;
+            bh = fpu_grid_block(&b);
+            tests += b.nrec;
+            traps += b.ntrap;
+            mh[m] = fnv(mh[m], bh);
+            fh[f] = fnv(fh[f], bh);
+            h = fnv(h, bh);
+            for (i = 0; gold && i < b.nrec; i++) {
+                ULONG e[5];
+                if (!grid_expect(op, m, i, b.fpcr, e))
+                    continue;
+                ngold++;
+                if (grid_rec_ok(e, &grid_rec[i * 5]))
+                    continue;
+                if (!nbad++) {
+                    ULONG j;
+                    for (j = 0; j < 5; j++) {
+                        bad_e[j] = e[j];
+                        bad_g[j] = grid_rec[i * 5 + j];
+                    }
+                    bad_m = m;
+                    bad_fpcr = b.fpcr;
+                    bad_i = i;
+                }
+            }
+            amt_watchdog_kick();
+        }
+    amt_case_open(op->name, nbad ? AMT_ST_FAIL : AMT_ST_PASS);
+    if (nbad) {
+        bad_e[0] &= 0xffff0000UL;
+        json_obj("in");
+        json_str("op", op->name + 5);
+        json_str("mode", grid_modes[bad_m].name);
+        hx(hb, bad_fpcr, 8);
+        json_str("fpcr", hb);
+        grid_json_src(bad_m, bad_i);
+        if (op->golden == GG_TST)
+            json_x("dst", fpu_grid_pi);
+        hx(hb, fpu_grid_fpsr_in[bad_i % 3], 8);
+        json_str("fpsr", hb);
+        json_obj_end();
+        grid_json_rec("expect", bad_e);
+        grid_json_rec("got", bad_g);
+        json_str("why", "an exact operand: FMOVE/FABS/FNEG keep it but for the sign, FTST keeps FP0; CC from the result (N = sign, Z, I); quotient and accrued bytes not affected, exception byte cleared, no trap (M68000PM FMOVE, FABS, FNEG, FTST, FSxxx/FDxxx; MC68881/882 UM 4.5.2)");
+    }
+    json_obj("ctx");
+    json_hex("hash", h);
+    json_int("tests", (long)tests);
+    json_int("traps", (long)traps);
+    json_int("golden", (long)ngold);
+    if (nbad)
+        json_int("bad", (long)nbad);
+    if (op->dyadic)
+        json_int("dst_step", (long)step);
+    json_obj("by_mode");
+    for (m = 0; m < GRID_MODES; m++)
+        json_hex(grid_modes[m].name, mh[m]);
+    json_obj_end();
+    json_arr("by_fpcr");
+    for (f = 0; f < 16; f++)
+        json_hex(NULL, fh[f]);
+    json_arr_end();
+    json_obj_end();
+    amt_case_close();
+}
+
+static void case_grids(void)
+{
+    amt_vec_fn old[GRID_NVEC];
+    ULONG i, step = AMT_QUICK() ? GRID_STEP_QUICK : GRID_STEP;
+    fpu_reset();
+    for (i = 0; i < GRID_NVEC; i++)
+        old[i] = amt_vec_set(grid_vecs[i], fpu_grid_trap);
+    for (i = 0; i < GRID_OPS; i++)
+        case_grid((int)i, step);
+    for (i = 0; i < GRID_NVEC; i++)
+        amt_vec_set(grid_vecs[i], old[i]);
+    fpu_reset();
+}
+
 /* ------------------------------------------------------------ main */
 void amt_run_fpu(void)
 {
@@ -1149,6 +1475,7 @@ void amt_run_fpu(void)
             run_pred((int)i);
     case_pred_ccr(!is060 || (amt_par.flags & AMT_F_FPUCOMPAT));
     case_fmovem();
+    case_grids();
     case_const_regs();
     run_traps();
     run_excs();

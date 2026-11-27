@@ -498,7 +498,7 @@ def _common(p, kick_required=True, param_defaults=True):
     p.add_argument("--workdir", default=DEFAULT_WORKDIR, metavar="DIR", help=WORKDIR_HELP)
     p.add_argument("--matrix", default="smoke", choices=matrix.MATRICES,
                    help="which machines to run (default smoke): smoke = 15 machines, covering CPU classes, chipsets "
-                        "and strict instruction policies; standard = 145, every CPU/FPU variant, board and controller; "
+                        "and strict instruction policies; standard = 151, every CPU/FPU variant, board and controller; "
                         "full = 543, also every JIT "
                         "sub-option, threaded and softfloat twin; bench = 15, the bench disk (docs/BENCH.md) per "
                         "CPU family with JIT and threaded twins. `amitorture matrix --matrix NAME` lists them")

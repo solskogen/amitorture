@@ -37,8 +37,8 @@ def fp_of(case_list, perf=()):
     return cases.extract_records(boot(case_list, perf))
 
 
-def fake_result(rid, case_list, status="pass", twin_of=None, twin_kind=None, options=None, perf=()):
-    m = records.merge({"serial": [records.parse_line(records.encode(r)) for r in boot(case_list, perf)]})
+def fake_result(rid, case_list, status="pass", twin_of=None, twin_kind=None, options=None, perf=(), mod="cpu"):
+    m = records.merge({"serial": [records.parse_line(records.encode(r)) for r in boot(case_list, perf, mod)]})
     return {"id": rid, "status": status, "twin_of": twin_of, "twin_kind": twin_kind, "jit": twin_kind == "jit",
             "options": options or {"cachesize": "0"}, "_merged": m, "machine": {}, "title": rid}
 
@@ -363,6 +363,26 @@ class Parity(unittest.TestCase):
         items, infos = parity.check_all([self.ref, crash])
         self.assertEqual(items, [])
         self.assertEqual(infos[0]["status"], "not compared")
+
+
+    def test_compat_peers_enforced_on_fpu_grid_only(self):
+        fast = {"cachesize": "0", "cpu_compatible": "false", "cpu_model": "68040"}
+        comp = dict(fast, cpu_compatible="true")
+        ref = fake_result("m-fast", [{"case": "grid_fadd", "st": "pass", "ctx": {"hash": "1"}},
+                                     {"case": "nan", "st": "pass", "ctx": {"x": 1}}], options=fast, mod="fpu")
+        twin = fake_result("m-compat", [{"case": "grid_fadd", "st": "pass", "ctx": {"hash": "2"}},
+                                        {"case": "nan", "st": "pass", "ctx": {"x": 2}}], options=comp, mod="fpu")
+        other = fake_result("o-compat", [{"case": "grid_fadd", "st": "pass", "ctx": {"hash": "3"}}],
+                            options=dict(comp, cpu_model="68060"), mod="fpu")
+        items, infos = parity.check_all([ref, twin, other])
+        self.assertEqual([(i["kind"], i["case_key"], i["entry"], i["ref_entry"]) for i in items],
+                         [("engine_mismatch", "fpu.grid_fadd", "m-compat", "m-fast")])
+        self.assertEqual([(p["twin_kind"], p["compared"]) for p in infos], [("compat", 1)])
+        twin = fake_result("m-compat", [{"case": "nan", "st": "pass", "ctx": {"x": 2}}], options=comp, mod="fpu")
+        ref = fake_result("m-fast", [{"case": "nan", "st": "pass", "ctx": {"x": 1}}], options=fast, mod="fpu")
+        self.assertEqual(parity.check_all([ref, twin]), ([], []))
+        jit = fake_result("m-compat", [], options=dict(comp, cachesize="8192"), mod="fpu")
+        self.assertEqual(parity.compat_peers([ref, jit]), [])
 
 
 class Xfail(unittest.TestCase):

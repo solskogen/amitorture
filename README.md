@@ -85,7 +85,7 @@ python3 -m amitorture check    --amiberry /path/to/new/amiberry --baseline mybas
 | Matrix | Entries | What it covers |
 |---|---|---|
 | `smoke` | 16 | one machine per CPU class and chipset (68000 to 68060, OCS/ECS/AGA, PAL/NTSC, AROS), JIT twins |
-| `standard` | 145 | every CPU/FPU variant, every RTG, sound and network board, Gayle/PCMCIA, RTC boards, SCSI controllers, MMU configs, CD32, CDTV |
+| `standard` | 151 | every CPU/FPU variant, every RTG, sound and network board, Gayle/PCMCIA, RTC boards, SCSI controllers, MMU configs, CD32, CDTV |
 | `full` | 583 | adds every JIT sub-option, threaded and softfloat twins |
 
 `python3 -m amitorture matrix --matrix NAME` lists the entries; `--config PATTERN` runs only some of them, and

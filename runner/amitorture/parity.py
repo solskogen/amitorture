@@ -19,13 +19,24 @@ records remain intact. parity_observations documents the exact scoped rules.
 Softfloat twins are compared the same way but reported as
 `fpu_mode_difference` (informational): native FPU on this host is 64-bit,
 softfloat is 80-bit extended, so differences there are expected.
+
+Compat peers are not twins in the matrix: two interpreter entries of a run
+whose options differ only in cpu_compatible (fast vs compatible core, e.g.
+a4000-68040nommu-fast / a4000-68040nommu-compat) are paired automatically
+(twin_kind "compat") and compared only on the cases in COMPAT_SCOPE, where
+the CPU core must not matter: the FPU dense grid (docs/cases/fpu.md
+grid_*), which drives the same FPU emulation from both cores. A difference
+there is an `engine_mismatch`.
 """
 from __future__ import annotations
 
 from . import cases as casemod
 from . import amiberry_cfg, matrix, parity_observations
 
-ENFORCED = {"jit", "threaded"}
+ENFORCED = {"jit", "threaded", "compat"}
+# twin kind -> case-key prefixes compared (kinds not listed compare every case)
+COMPAT_SCOPE = ("fpu.grid_",)
+SCOPE = {"compat": COMPAT_SCOPE}
 RAN = {"pass", "fail", "incomplete"}
 
 
@@ -50,7 +61,7 @@ def _pair_problem(ref_res, twin_res, kind):
             for r in (ref_res, twin_res)]
     ref, twin = opts
     allowed = {"jit": matrix.JIT_OPTION_KEYS, "threaded": {"cpu_threaded"},
-               "softfloat": {"fpu_softfloat"}}.get(kind)
+               "softfloat": {"fpu_softfloat"}, "compat": {"cpu_compatible"}}.get(kind)
     if allowed is None:
         return f"unknown twin kind {kind!r}"
     if kind == "jit" and "cpu_threaded" in (twin_res.get("twin_options") or []):
@@ -63,7 +74,7 @@ def _pair_problem(ref_res, twin_res, kind):
         if not valid:
             return "JIT parity requires an interpreter reference (cachesize=0) and a JIT twin (cachesize>0)"
     else:
-        axis = "cpu_threaded" if kind == "threaded" else "fpu_softfloat"
+        axis = {"threaded": "cpu_threaded", "compat": "cpu_compatible"}.get(kind, "fpu_softfloat")
         if str(ref.get(axis, "false")).lower() not in ("false", "no", "0") or str(
                 twin.get(axis, "false")).lower() not in ("true", "yes", "1"):
             return f"{kind} parity requires {axis}=false on the reference and true on the twin"
@@ -107,6 +118,14 @@ def compare(ref_res, twin_res, ref_fp=None, twin_fp=None):
         common = set.intersection(*planned)
         rc = {k: v for k, v in rc.items() if v.get("mod") in common or v.get("mod") == "host"}
         tc = {k: v for k, v in tc.items() if v.get("mod") in common or v.get("mod") == "host"}
+    scope = SCOPE.get(kind)
+    if scope:
+        rc = {k: v for k, v in rc.items() if k.startswith(scope)}
+        tc = {k: v for k, v in tc.items() if k.startswith(scope)}
+        if not rc and not tc:
+            info.update(status="not compared", compared=0, scope_empty=True,
+                        why="no " + "/".join(p + "*" for p in scope) + " cases in either entry")
+            return [], info
     not_comparable, observations = [], []
     compared = 0
     for key in sorted(set(rc) | set(tc)):
@@ -158,4 +177,40 @@ def check_all(results, fps=None):
         it, info = compare(ref, r, fps.get(ref["id"]), fps.get(r["id"]))
         items.extend(it)
         infos.append(info)
+    for ref, twin in compat_peers(results):
+        it, info = compare(ref, twin, fps.get(ref["id"]), fps.get(twin["id"]))
+        if info.get("scope_empty"):
+            continue    # neither ran the scoped cases: not a pairing of interest
+        items.extend(it)
+        infos.append(info)
     return items, infos
+
+
+def _true(v):
+    return str(v).lower() in ("true", "yes", "1")
+
+
+def compat_peers(results):
+    """[(fast, compat)]: interpreter entries that differ only in cpu_compatible
+    (same params and disk controller, no board hardware), as compat-kind
+    pseudo twins."""
+    groups = {}
+    for r in results:
+        o = dict(r.get("options") or {})
+        try:
+            if int(o.get("cachesize", 0) or 0) or r.get("hardware"):
+                continue
+        except (TypeError, ValueError):
+            continue
+        if _true(o.get("cycle_exact")) or _true(o.get("cpu_cycle_exact")):
+            continue
+        compat = _true(o.pop("cpu_compatible", "false"))
+        media = r.get("media") if isinstance(r.get("media"), dict) else {}
+        key = (casemod.canonical(o), casemod.canonical(r.get("params") or {}), media.get("controller"))
+        groups.setdefault(key, ([], []))[compat].append(r)
+    out = []
+    for fast, comp in groups.values():
+        for a in fast:
+            for b in comp:
+                out.append((a, dict(b, twin_of=a["id"], twin_kind="compat")))
+    return out
