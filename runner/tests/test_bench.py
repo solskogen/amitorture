@@ -461,12 +461,28 @@ class Matrix(unittest.TestCase):
         self.assertEqual({e["options"]["cpu_model"] for e in ents.values()},
                          {"68000", "68010", "68020", "68030", "68040", "68060"})
         for e in ents.values():
-            self.assertEqual(e["params"], {"flags": "host"})
+            self.assertEqual(e["params"]["flags"], "host")
             self.assertTrue(matrix.is_bench(e))
             if e["options"].get("cpu_threaded") == "true":
                 self.assertEqual(e["options"]["cpu_model"], "68020")
         self.assertIn("bench-68000-ce", ents)
         self.assertEqual(ents["bench-68020-thr-1cpu"]["host_cpus"], 1)
+
+    def test_mmu_on_both_cores(self):
+        ents = {e["id"]: e for e in matrix.expand("bench")}
+        for cpu in ("68040", "68060"):
+            fast, compat = ents[f"bench-{cpu}"]["options"], ents[f"bench-{cpu}-compat"]["options"]
+            self.assertEqual((fast["mmu_model"], fast["cpu_compatible"]), (cpu, "false"))
+            self.assertEqual((compat["mmu_model"], compat["cpu_compatible"]), (cpu, "true"))
+            self.assertEqual(compat["cpu_speed"], "max")
+
+    def test_realspeed_entries_paced_frame_and_thread_tiers_only(self):
+        info = {"build_id": "amitorture 1/1 bench"}
+        for cpu in ("68000", "68020"):
+            e = next(x for x in matrix.expand("bench") if x["id"] == f"bench-{cpu}-realspeed")
+            self.assertEqual(e["options"]["cpu_speed"], "real")
+            self.assertEqual(int(e["params"]["modules"], 0), 1 << 42)
+            self.assertFalse(runner.disk_warp(SimpleNamespace(warp=None, selftest=False), e, info)["effective"])
 
     def test_bench_entries_skip_the_coverage_plan(self):
         opts = SimpleNamespace(matrix="bench", configs=[], sets={}, plan=True, params={})

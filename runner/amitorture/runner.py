@@ -727,9 +727,10 @@ def disk_warp(opts, entry, info, capture=False, extra=None):
         o = entry["options"]
         jit = str(o.get("cachesize", "0")).strip() not in ("", "0")
         threaded = matrix.is_threaded(o)
-        enabled = real_cpu_speed(o) and not jit and not threaded and not capture
+        enabled = real_cpu_speed(o) and not jit and not threaded and not capture and not entry.get("bench_paced")
         reason = ("bench disk, CPU paced to real timing: warp so the host's time measures the emulator"
-                  if enabled else "bench disk, JIT/threaded/cpu_speed max: normal pacing")
+                  if enabled else "bench disk, real-speed entry: normal pacing" if entry.get("bench_paced")
+                  else "bench disk, JIT/threaded/cpu_speed max: normal pacing")
         return {"requested": mode or "off", "effective": enabled, "group": group, "reason": reason}
     if mode is None:
         value = str(configured).strip().lower()

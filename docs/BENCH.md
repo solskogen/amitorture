@@ -289,10 +289,15 @@ amitorture bench plan RESULTS [--entry ID] [-o plan.json]
 amitorture compare --amiberry OLD --amiberry NEW [--repeat 3] [--threshold 1] [--pin 2-5]
 ```
 
-`--matrix bench` (17 entries, runner/amitorture/matrix.py `bench_entries`) runs the bench disk on
+`--matrix bench` (21 entries, runner/amitorture/matrix.py `bench_entries`) runs the bench disk on
 68000, 68000 cycle-exact, 68010, 68020 (JIT, threaded CPU, JIT + threaded, threaded with one host
 CPU), 68030, 68EC030 (+JIT), 68040 and 68060 without MMU (+JIT), and 68040 and 68060 with MMU
-(no JIT: Amiberry's MMU emulation needs the interpreter). A run takes
+(no JIT: Amiberry's MMU emulation needs the interpreter), each on the fast core (`bench-68040`,
+`bench-68060`) and on the compatible core (`bench-68040-compat`, `bench-68060-compat`). Amiberry
+takes a plain memory path through the MMU only on the fast core; with `cpu_compatible` every access
+goes through the cache-aware one, as on the MMU entries of the accuracy matrices. The MMU tier
+translates on all four (`mmu_walk` well above `mmu_hit`). Two more entries run at real speed
+(`bench-68000-realspeed`, `bench-68020-realspeed`, below). A run takes
 either bench entries or accuracy entries, never both. It always runs one launch at a time.
 
 **Host CPUs.** A bench run pins every emulator to the same host CPUs (`run --pin`, default
@@ -326,6 +331,26 @@ emulator runs as fast as it can instead of in step with real time, so their timi
 the emulator costs and not how fast the real machine was. The 020+ entries run at cpu_speed=max,
 which never waits for real time anyway. Each block records its `pacing` (`warp` or `paced`);
 results with different pacing are not compared.
+
+**Real speed.** `bench-68000-realspeed` (A500) and `bench-68020-realspeed` (A1200, fast core) run
+at cpu_speed=real without warp (entry field `bench_paced`), with sound output on
+(`sound_output=exact`, to SDL's dummy driver), and only the frame and thread tiers (module mask:
+`bench_system`, module 42). Paced like that, emulated time takes real time, so `rtf` is about 1
+and the micro and kernel tiers would only measure the guest. What is left is the frame and thread
+tiers' value, host CPU seconds per emulated second: what the emulator costs a user who runs the
+machine at its real speed (the frame wait and its sleeping, audio and display, with the CPU work
+done in a fraction of each frame). An entry takes about a minute.
+
+The values are small (0.12-0.3 on a Ryzen 9 9950X) and noisy. Between launches of one binary,
+pinned to 10 cores of a busy shared host (powersave governor), a block moved by 1-10 % (slowest
+over fastest of three launches), and single launches were up to 20-45 % off while other emulators
+ran. That is above the diff's 2 %/5 % limits: a change of a few percent needs `compare` with more
+repeats on a quiet host.
+
+Amiberry's syncline wait (events.cpp: a CPU ahead of real time spins `syncline_cnt` times between
+checks) runs only at cpu_speed=max without a CPU thread, never at cpu_speed=real. The paced
+cpu_speed=max entries (`bench-68020`, `bench-68040-compat`, ...) go through it in the same tiers,
+but there the CPU fills every frame, so they show about 1 host CPU second per emulated second.
 
 **Timing.** The runner stamps each serial byte with the host's monotonic clock and its process
 CPU time as it arrives (TCP_NODELAY, one write per byte). A timed run is the time from the newline of its

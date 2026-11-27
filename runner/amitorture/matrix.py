@@ -665,7 +665,32 @@ def bench_entries():
         for entry in entries:
             entry["matrices"] = {"bench"}
         out.extend(entries)
+    # The MMU on the compatible core: Amiberry takes the plain MMU memory
+    # path only on the fast core (bench-68040, bench-68060), the
+    # cache-aware one with cpu_compatible (as the MMU_SPECS entries run).
+    for cpu in ("68040", "68060"):
+        e = make_entry("A4000", cpu, "internal", "compat", eid=f"bench-{cpu}-compat", title_extra=", bench disk")
+        e["params"] = {"flags": "host"}
+        e["matrices"] = {"bench"}
+        out.append(e)
+    # Real speed: cpu_speed=real paced to emulated time (bench_paced: the
+    # runner doesn't warp it, runner.disk_warp), sound on. Only the frame and thread tiers
+    # (bench_system, module 42): their host CPU per emulated second is what
+    # the emulator costs a user running at real speed. Elsewhere the host
+    # time is the emulated time.
+    for model, cpu in (("A500", "68000"), ("A1200", "68020")):
+        e = make_entry(model, cpu, "none", "compat" if cpu == "68000" else "fast",
+                       extra={"cpu_speed": "real"}, eid=f"bench-{cpu}-realspeed",
+                       title_extra=", real speed, bench disk (frame and thread tiers)")
+        e["params"] = {"flags": "host", "modules": f"{1 << BENCH_SYSTEM_MODULE:#x}"}
+        e["bench_paced"] = True
+        e["jit_capable"] = e["threaded_capable"] = False
+        e["matrices"] = {"bench"}
+        out.append(e)
     return out
+
+
+BENCH_SYSTEM_MODULE = 42    # bench_system: the frame and thread tiers (docs/BENCH.md)
 
 
 def strict_policy_entries(name):
