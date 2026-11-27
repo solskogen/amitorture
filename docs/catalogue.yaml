@@ -30,7 +30,7 @@
 
 - id: cpu.mmu
   area: CPU
-  what: MMU 68030/68040/68060 (translation tables, TTRs, ATC, PTEST/PFLUSH, bus errors)
+  what: MMU 68030/68040/68060 (translation tables, TTRs, ATC, PTEST/PFLUSH, bus errors, translation coherence after live TT/TC/root changes)
   cases: [mmu.*]
 
 - id: cpu.caches

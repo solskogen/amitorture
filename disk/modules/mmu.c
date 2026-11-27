@@ -64,6 +64,10 @@ void p40_cinvl_dc(ULONG pa);
 void p40_cpushl_dc(ULONG pa);
 ULONG mm_moves_get(ULONG addr, ULONG fc);
 void mm_moves_put(ULONG addr, ULONG val, ULONG fc, ULONG size);
+void mm_setreg(ULONG which, ULONG val);
+ULONG mm_user_get(ULONG addr);
+void mm_trap1(void);
+void mm_divz(void);
 #define SN(n) extern UBYTE sn_##n[], sn_##n##_at[]
 SN(rd); SN(wr); SN(addq); SN(rdpi); SN(wrpi); SN(urd); SN(uwr); SN(moves_wr);
 SN(plpar); SN(plpaw); SN(cfg_rp); SN(cfg_tc); SN(tas);
@@ -429,10 +433,20 @@ static void wb040(ULONG idx)
         wb_done++;
     }
 }
+/* TRAP #1 (vector 33) and divide by zero (vector 5) taken on purpose by
+ * O_UR/O_TRAP/O_DIVZ when soft_on: counted, the log entry dropped, S set in
+ * the stacked SR (O_UR comes back from user mode) and RTE */
+static int soft_on, soft_n;
 static ULONG hook_fix(ULONG idx)
 {
     ULONG fa;
     int i;
+    if (soft_on && (mm_log[idx].vec == 33 || mm_log[idx].vec == 5)) {
+        *(volatile UWORD *)mm_log[idx].ssp |= 0x2000;
+        soft_n++;
+        mm_nlog--;
+        return 1;
+    }
     if (mm_log[idx].vec != 2 || idx >= 4)
         return 0;
     fa = fa_of((int)idx);
@@ -464,6 +478,13 @@ static void hook_set(int on)
     nest_addr = 0;
     nest_val = 0;
     wb_done = 0;
+    soft_on = 0;
+    soft_n = 0;
+}
+static void hook_soft(void)
+{
+    hook_set(1);
+    soft_on = 1;
 }
 
 /* --- op lists run with the MMU on --- */
@@ -478,19 +499,48 @@ static void hook_set(int on)
 #define O_CALL 8      /* r = ((ULONG (*)(void))a)() */
 #define O_C    9      /* cache: v=0 CPUSHA DC, 1 CINVL DC,(a), 2 CPUSHL DC,(a), 3 030 CD */
 #define O_NOP  10
+#define O_SETR 11     /* mm_setreg(v, a): MMU register v = a, no flush */
+#define O_UR   12     /* r = user-mode MOVE.L (a) (TRAP #1 back, needs hook_soft) */
+#define O_TRAP 13     /* TRAP #1 (needs hook_soft) */
+#define O_DIVZ 14     /* DIVU.W by zero (needs hook_soft) */
+#define O_RW   15     /* r = *(word *)a */
+#define O_WB   16     /* *(byte *)a = v */
+#define O_WW   17     /* *(word *)a = v */
+/* mm_setreg register numbers */
+#define RG_TC   0
+#define RG_TT0  1     /* 030 TT0 / 040 DTT0 */
+#define RG_TT1  2     /* 030 TT1 / 040 DTT1 */
+#define RG_ITT0 3
+#define RG_ITT1 4
+#define RG_URP  5     /* 030 CRP (value = address of the 64-bit root pointer) */
+#define RG_SRP  6
 struct op { ULONG a, v, r, r2; UBYTE k, fc; };
 #define MAXOPS 500
 static struct op ops[MAXOPS];
 static int nops;
+/* expected result of an op, compared by xchk() (xn NULL: named "op<n>") */
+static ULONG xe[MAXOPS];
+static const char *xn[MAXOPS];
+static UBYTE xm[MAXOPS];
 static int op(int k, ULONG a, ULONG v, int fc)
 {
-    struct op *o = &ops[nops < MAXOPS ? nops : MAXOPS - 1];
+    int i = nops < MAXOPS ? nops : MAXOPS - 1;
+    struct op *o = &ops[i];
     o->k = (UBYTE)k;
     o->a = a;
     o->v = v;
     o->fc = (UBYTE)fc;
     o->r = o->r2 = 0xdeadbeefUL;
+    xm[i] = 0;
     return nops < MAXOPS ? nops++ : nops - 1;
+}
+static int xop(int k, ULONG a, ULONG v, int fc, const char *name, ULONG expect)
+{
+    int i = op(k, a, v, fc);
+    xm[i] = 1;
+    xn[i] = name;
+    xe[i] = expect;
+    return i;
 }
 static void b_ops(void)
 {
@@ -530,6 +580,13 @@ static void b_ops(void)
             else
                 p30_dclr();
             break;
+        case O_SETR: mm_setreg(o->v, o->a); break;
+        case O_UR: o->r = mm_user_get(o->a); break;
+        case O_TRAP: mm_trap1(); break;
+        case O_DIVZ: mm_divz(); break;
+        case O_RW: o->r = *(volatile UWORD *)o->a; break;
+        case O_WB: *(volatile UBYTE *)o->a = (UBYTE)o->v; break;
+        case O_WW: *(volatile UWORD *)o->a = (UWORD)o->v; break;
         default: mm_nop(); break;
         }
     }
@@ -601,6 +658,7 @@ static ULONG RUN(void (*fn)(void))
         if (run_ops_last) {
             for (i = 0; i < nops; i++)
                 if (ops[i].k != O_FL && ops[i].k != O_C && ops[i].k != O_NOP &&
+                    ops[i].k != O_SETR && ops[i].k != O_TRAP && ops[i].k != O_DIVZ &&
                     !(ops[i].k == O_W && ops[i].a >= tlo && ops[i].a < thi))
                     snap_add(ops[i].a);
         } else {
@@ -656,6 +714,19 @@ static const char *op_txt(const struct op *o)
     case O_PL: return o->v ? "PLOADW D1,(A0)" : "PLOADR D1,(A0)";
     case O_CALL: return "JSR (A0)";
     case O_C: return cc[o->v & 3];
+    case O_SETR: {
+        static const char *const n30[7] = { "PMOVEFD (A0),TC", "PMOVEFD (A0),TT0", "PMOVEFD (A0),TT1", "?",
+                                            "?", "PMOVEFD (A0),CRP", "PMOVEFD (A0),SRP" };
+        static const char *const n40[7] = { "MOVEC D0,TC", "MOVEC D0,DTT0", "MOVEC D0,DTT1", "MOVEC D0,ITT0",
+                                            "MOVEC D0,ITT1", "MOVEC D0,URP", "MOVEC D0,SRP" };
+        return (IS30 ? n30 : n40)[o->v < 7 ? o->v : 0];
+    }
+    case O_UR: return "user mode: MOVE.L (A0),D0; TRAP #1 (handler sets S and RTEs)";
+    case O_TRAP: return "TRAP #1 (handler RTEs)";
+    case O_DIVZ: return "DIVU.W D1,D0 with D1=0 (vector 5, handler RTEs)";
+    case O_RW: return "MOVE.W (A0),D0";
+    case O_WB: return "MOVE.B D1,(A0)";
+    case O_WW: return "MOVE.W D1,(A0)";
     }
     return "NOP";
 }
@@ -690,6 +761,13 @@ static int op_words(const struct op *o, UWORD *w)
     if (o->k == O_MR || o->k == O_MW) {
         w[0] = 0x0e90;
         w[1] = o->k == O_MW ? 0x1800 : 0x0000;
+        return 2;
+    }
+    if (o->k == O_SETR) {
+        static const UWORD x30[7] = { 0x4100, 0x0900, 0x0d00, 0, 0, 0x4d00, 0x4900 };
+        static const UWORD x40[7] = { 0x0003, 0x0006, 0x0007, 0x0004, 0x0005, 0x0806, 0x0807 };
+        w[0] = IS30 ? 0xf010 : 0x4e7b;
+        w[1] = (IS30 ? x30 : x40)[o->v < 7 ? o->v : 0];
         return 2;
     }
     return 0;
@@ -756,14 +834,22 @@ static void emit_inputs(void)
                     json_hexn(NULL, w[j], 4);
                 json_arr_end();
             }
-            json_hex("a0", o->a);
+            if (o->k == O_SETR) {
+                json_hex(IS30 ? "value_at_a0" : "d0", o->a);
+                if (IS30 && o->v >= RG_URP)
+                    json_hex("root_pointer_hi", VL(o->a));
+            } else if (o->k != O_TRAP && o->k != O_DIVZ)
+                json_hex("a0", o->a);
             if (o->k == O_MR || o->k == O_MW || o->k == O_PT || o->k == O_PL ||
                 (o->k == O_FL && IS30))
                 json_int(IS30 && (o->k == O_PT || o->k == O_PL || o->k == O_FL) ? "d1_fc" : "fc", o->fc);
-            if (o->k == O_W || o->k == O_MW)
+            if (o->k == O_W || o->k == O_MW || o->k == O_WB || o->k == O_WW)
                 json_hex("d1", o->v);
-            if (o->k == O_R || o->k == O_RB || o->k == O_MR || o->k == O_PT || o->k == O_CALL)
+            if (o->k == O_R || o->k == O_RB || o->k == O_MR || o->k == O_PT || o->k == O_CALL ||
+                o->k == O_UR || o->k == O_RW)
                 json_hex("result", o->r);
+            if (xm[i])
+                json_hex("expect", xe[i]);
             if (IS30 && o->k == O_PT && (o->v >> 1))
                 json_hex("a1", o->r2);
             json_obj_end();
@@ -2309,6 +2395,514 @@ static void t_cache(void)
     }
 }
 
+/* --- translation coherence: live register changes on a warm page --- */
+/* Each case first touches the page (so a translation cache of any kind,
+ * including an emulator's, holds it), then changes TTn/TC/the roots with
+ * no ATC flush where the manual needs none, and the very next access must
+ * follow the new state. 030 register writes use PMOVEFD (FD=1, no ATC
+ * flush); after each 030 TC write the logical data cache is cleared
+ * (MMU-off accesses are cacheable and the 030 caches are logical). */
+static char xnb[NF][32];
+static void xchk(void)
+{
+    int i;
+    for (i = 0; i < nops; i++) {
+        const char *k;
+        char *p;
+        int n = i, d = 100;
+        if (!xm[i] || ops[i].r == xe[i] || nfe >= NF)
+            continue;
+        k = xn[i] ? xn[i] : "op";
+        p = xnb[nfe];
+        while (*k && p < xnb[nfe] + 22)
+            *p++ = *k++;
+        *p++ = '_';
+        for (; d; d /= 10)
+            *p++ = (char)('0' + n / d % 10);
+        *p = 0;
+        ck(xnb[nfe], xe[i], ops[i].r);
+    }
+}
+static void tc_set(ULONG v)
+{
+    op(O_SETR, v, RG_TC, 0);
+    if (IS30)
+        op(O_C, 0, 3, 0);
+}
+/* TTn values matching the data page TL (block blk): 030 TT FC5 (supervisor
+ * data) / 040 DTT any privilege; and its program-fetch counterpart: 030 FC6
+ * (supervisor program) / 040 ITT */
+static ULONG ttd(ULONG blk, ULONG mask) { return IS30 ? tt30(blk, mask, 0, 1, 5, 0, 1) : tt40(blk, mask, 2, 0); }
+static ULONG tti(ULONG blk) { return IS30 ? tt30(blk, 0, 0, 1, 6, 0, 1) : tt40(blk, 0, 2, 0); }
+
+static const char W_TTLIVE[] =
+    "TTn changed live, no ATC flush: the TTRs are compared before the ATC and ATC entries come only "
+    "from table searches, so enabling, disabling or moving a TT takes effect on the next access to a "
+    "page whose translation is cached (MC68040UM 3.5 Address Translation Summary, 3.7.4 Register "
+    "Programming Considerations; MC68060UM 4.5; MC68030UM 9.2.1 general flow, 9.3/9.7.3 transparent "
+    "translation; 030 written with PMOVEFD, 9.7.5.1)";
+static const char W_TTILIVE[] =
+    "instruction and data transparent translation changed live on one warm page: an ITT (030: TT with "
+    "FC base 6) affects only the code fetched by a JSR into the page, a DTT (030: FC base 5) only the "
+    "data reads, each at once (MC68040UM 3.1.3, 3.5; MC68060UM 4.1.3, 4.5; MC68030UM 9.3, 9.7.3)";
+static const char W_SUALT[] =
+    "one logical page with different supervisor and user translations (040/060 URP/SRP, 030 SRE "
+    "CRP/SRP): supervisor reads, MOVES FC1/FC5 and real user-mode reads interleaved several times each "
+    "see their own mapping; ATC entries are tagged with the privilege (MC68040UM 3.1.1, 3.3; "
+    "MC68060UM 4.1.1, 4.3; MC68030UM 9.7.2 TC SRE, 9.4 ATC)";
+static const char W_SUTT[] =
+    "TT privilege match changed live: 040/060 DTT0 S=supervisor then S=user (030 TT0 FC5 then FC1); "
+    "supervisor and user reads of a warm page follow the TT that matches their privilege/FC, the "
+    "other goes through the tables (MC68040UM 3.1.3, MC68060UM 4.1.3, MC68030UM 9.7.3)";
+static const char W_PSSW[] =
+    "page size switch: 4 KB tables, TC.E=0, roots of 8 KB tables, PFLUSHA, TC with 8 KB (and back): "
+    "both 4 KB halves of the 8 KB page then translate through the 8 KB descriptor, and with E=0 the "
+    "logical address is physical (MC68040UM 3.1.2, 3.3 'translation disabled before changing size, "
+    "ATCs flushed before enabling again'; MC68060UM 4.1.2, 4.3; MC68030UM 9.7.2 TC)";
+static const char W_TCTOG[] =
+    "TC.E toggled live on a warm page (off: logical = physical; on: the tables). Re-enabling needs no "
+    "flush here because the ATC can only hold entries loaded from these same tables (MC68040UM 3.1.2, "
+    "3.7.4; MC68060UM 4.1.2; MC68030UM 9.7.2, PMOVEFD 9.7.5.1)";
+static const char W_EXCOFF[] =
+    "MMU off, data and instruction caches on (060: TCR DCO=copyback default): reads and writes around "
+    "TRAP #1, divide by zero and a user-mode TRAP return the right data, and memory holds the writes "
+    "after the caches are pushed (MC68040UM 3.1.2 E=0 default write-through, 4.3; MC68060UM 4.1.2 DCO, 5.4; "
+    "MC68030UM 6.1)";
+static const char W_MIXED[] =
+    "misaligned byte/word/long reads and writes across $00FFFFFF/$01000000, the low page through TT "
+    "(block $00, the ROM's last page) or the tables (TT disabled live), the high page through the "
+    "tables; each part of the access uses its own translation, run twice on warm pages "
+    "(MC68040UM 3.5, MC68060UM 4.5, MC68030UM 9.3/9.7.3)";
+
+static void t_coherence(void)
+{
+    ULONG v, blk = dpage(4096, 0) & 0xff000000UL, D, T;
+    int rg, i;
+    /* tt enable / disable / move */
+    static const char *const ide30[3] = { "tt_enable_live", "tt_disable_live", "tt_move_live" };
+    static const char *const ide40[3] = { "dtt_enable_live", "dtt_disable_live", "dtt_move_live" };
+    for (i = 0; i < 3; i++) {
+        const char *id = IS30 ? ide30[i] : ide40[i];
+        if (pre(id))
+            continue;
+        rs(W_TTLIVE);
+        tt_tables();
+        D = ttd(blk, 0);
+        rg = i == 2 ? RG_TT1 : RG_TT0;
+        nops = 0;
+        if (i == 0) {
+            xop(O_R, TL + 0x500, 0, 0, "tables_warm", VP(0x500));
+            xop(O_R, TL + 0x500, 0, 0, "tables", VP(0x500));
+            op(O_W, TL + 0x504, 0x0e1e2e3eUL, 0);
+            op(O_SETR, D, rg, 0);
+            xop(O_R, TL + 0x500, 0, 0, "tt_on", VT(0x500));
+            xop(O_R, TL + 0x504, 0, 0, "tt_on", VT(0x504));
+            op(O_W, TL + 0x508, 0x0f1f2f3fUL, 0);
+            xop(O_R, TL + 0x508, 0, 0, "tt_on_readback", 0x0f1f2f3fUL);
+        } else if (i == 1) {
+            mm_cfg.tt0 = D;
+            xop(O_R, TL + 0x500, 0, 0, "tt_warm", VT(0x500));
+            xop(O_R, TL + 0x500, 0, 0, "tt", VT(0x500));
+            op(O_SETR, 0, rg, 0);
+            xop(O_R, TL + 0x500, 0, 0, "tt_off", VP(0x500));
+            op(O_W, TL + 0x50c, 0x1a2b3c4dUL, 0);
+            op(O_SETR, D, rg, 0);
+            xop(O_R, TL + 0x500, 0, 0, "tt_on", VT(0x500));
+            xop(O_R, TL + 0x50c, 0, 0, "tt_on", VT(0x50c));
+            op(O_SETR, 0, rg, 0);
+            xop(O_R, TL + 0x50c, 0, 0, "tt_off", 0x1a2b3c4dUL);
+        } else {
+            T = ttd(blk ^ 0x01000000UL, 0);
+            mm_cfg.tt1 = D;
+            xop(O_R, TL + 0x500, 0, 0, "tt_warm", VT(0x500));
+            op(O_SETR, T, rg, 0);
+            xop(O_R, TL + 0x500, 0, 0, "tt_moved_away", VP(0x500));
+            op(O_SETR, D, rg, 0);
+            xop(O_R, TL + 0x500, 0, 0, "tt_moved_back", VT(0x500));
+            op(O_SETR, T, rg, 0);
+            xop(O_R, TL + 0x504, 0, 0, "tt_moved_away", VP(0x504));
+            op(O_SETR, ttd(blk ^ 0x01000000UL, 1), rg, 0);
+            xop(O_R, TL + 0x504, 0, 0, "tt_mask_covers", VT(0x504));
+            op(O_SETR, T, rg, 0);
+            xop(O_R, TL + 0x500, 0, 0, "tt_moved_away", VP(0x500));
+        }
+        v = run_ops();
+        last_vec = v;
+        ci("tt_on", D);
+        ci("logical_and_identity_phys", TL);
+        ci("table_phys", TP);
+        ck("vec", 0, v);
+        xchk();
+        if (i == 0) {
+            ck("write_tables_table_page", 0x0e1e2e3eUL, VL(TP + 0x504));
+            ck("write_tables_identity_page", VT(0x504), VL(TL + 0x504));
+            ck("write_tt_identity_page", 0x0f1f2f3fUL, VL(TL + 0x508));
+            ck("write_tt_table_page", VP(0x508), VL(TP + 0x508));
+        } else if (i == 1) {
+            ck("write_tables_table_page", 0x1a2b3c4dUL, VL(TP + 0x50c));
+            ck("write_tables_identity_page", VT(0x50c), VL(TL + 0x50c));
+        }
+        rend(id);
+    }
+
+    if (!pre(IS30 ? "tt_ifetch_live" : "itt_live")) {
+        const char *id = IS30 ? "tt_ifetch_live" : "itt_live";
+        int ri = IS30 ? RG_TT1 : RG_ITT0;
+        rs(W_TTILIVE);
+        tt_tables();
+        VL(TL + 0x600) = ((ULONG)code_id[0] << 16) | code_id[1];
+        VL(TP + 0x600) = ((ULONG)code_tab[0] << 16) | code_tab[1];
+        D = ttd(blk, 0);
+        T = tti(blk);
+        nops = 0;
+        xop(O_CALL, TL + 0x600, 0, 0, "fetch_tables", 1);
+        xop(O_R, TL + 0x500, 0, 0, "data_tables", VP(0x500));
+        xop(O_CALL, TL + 0x600, 0, 0, "fetch_tables", 1);
+        op(O_SETR, D, RG_TT0, 0);
+        xop(O_CALL, TL + 0x600, 0, 0, "dtt_on_fetch_tables", 1);
+        xop(O_R, TL + 0x500, 0, 0, "dtt_on_data_tt", VT(0x500));
+        op(O_SETR, T, ri, 0);
+        xop(O_CALL, TL + 0x600, 0, 0, "itt_on_fetch_tt", 2);
+        xop(O_R, TL + 0x500, 0, 0, "itt_on_data_tt", VT(0x500));
+        op(O_SETR, 0, RG_TT0, 0);
+        xop(O_CALL, TL + 0x600, 0, 0, "dtt_off_fetch_tt", 2);
+        xop(O_R, TL + 0x500, 0, 0, "dtt_off_data_tables", VP(0x500));
+        op(O_SETR, 0, ri, 0);
+        xop(O_CALL, TL + 0x600, 0, 0, "itt_off_fetch_tables", 1);
+        xop(O_R, TL + 0x500, 0, 0, "itt_off_data_tables", VP(0x500));
+        v = run_ops();
+        last_vec = v;
+        ci("data_tt", D);
+        ci("fetch_tt", T);
+        ci("logical_and_identity_phys", TL);
+        ci("table_phys", TP);
+        ck("vec", 0, v);
+        xchk();
+        rend(id);
+    }
+
+    if (!pre("su_alternate")) {
+        ULONG ru, rsup, P0 = dpage(4096, 0), P1 = dpage(4096, 1), o;
+        rs(W_SUALT);
+        gb_begin(4096);
+        gb_map(LW(0), P0, D_CI);
+        if (IS30) {
+            fill30(r30, 0, 0);
+            ru = r30;
+            rsup = copy_tab(ru, 256 * 4, 16);
+            ent30(rsup, ix30(win, 0))[0] = 0;
+            ent30(rsup, ix30(win + 0x01000000UL, 0))[0] = 0;
+            r30 = rsup;
+            gb_map(LW(0), P1, D_CI);
+            fill30(r30, 0, 0);
+            mm_cfg.tc = tc30() | 0x02000000UL;      /* SRE */
+            rp30(mm_cfg.crp, ru);
+            rp30(mm_cfg.srp, rsup);
+        } else {
+            id40(r40);
+            ru = r40;
+            rsup = copy_tab(ru, 512, 512);
+            VL(rsup + (win >> 25) * 4) = 0;
+            r40 = rsup;
+            gb_map(LW(0), P1, D_CI);
+            id40(r40);
+            mm_cfg.tc = 0x8000UL;
+            mm_cfg.urp = ru;
+            mm_cfg.srp[0] = rsup;
+        }
+        fill_data();
+        hook_soft();
+        mm_usp = pbase + U_TOP;
+        nops = 0;
+        for (i = 0; i < 3; i++) {
+            o = 0x400 + (ULONG)i * 0x10;
+            xop(O_R, LW(0) + o, 0, 0, "super", mk(P1 + o));
+            xop(O_MR, LW(0) + o + 4, 0, 1, "moves_fc1", mk(P0 + o + 4));
+            xop(O_UR, LW(0) + o + 8, 0, 0, "user", mk(P0 + o + 8));
+            xop(O_MR, LW(0) + o + 12, 0, 5, "moves_fc5", mk(P1 + o + 12));
+            xop(O_R, LW(0) + o, 0, 0, "super", mk(P1 + o));
+            xop(O_UR, LW(0) + o, 0, 0, "user", mk(P0 + o));
+        }
+        v = run_ops();
+        last_vec = v;
+        ci("user_phys", P0);
+        ci("super_phys", P1);
+        ck("vec", 0, v);
+        ck("user_traps", 6, (ULONG)soft_n);
+        xchk();
+        rend("su_alternate");
+        hook_set(0);
+    }
+
+    if (!pre("su_alternate_ttr")) {
+        ULONG ts = IS30 ? tt30(blk, 0, 0, 1, 5, 0, 1) : tt40(blk, 0, 1, 0);
+        ULONG tu = IS30 ? tt30(blk, 0, 0, 1, 1, 0, 1) : tt40(blk, 0, 0, 0);
+        rs(W_SUTT);
+        tt_tables();
+        mm_cfg.tt0 = ts;
+        hook_soft();
+        mm_usp = pbase + U_TOP;
+        nops = 0;
+        for (i = 0; i < 2; i++) {
+            xop(O_R, TL + 0x500, 0, 0, "super_tt", VT(0x500));
+            xop(O_MR, TL + 0x504, 0, 1, "moves_fc1_tables", VP(0x504));
+            xop(O_UR, TL + 0x508, 0, 0, "user_tables", VP(0x508));
+        }
+        op(O_SETR, tu, RG_TT0, 0);
+        for (i = 0; i < 2; i++) {
+            xop(O_R, TL + 0x500, 0, 0, "super_tables", VP(0x500));
+            xop(O_MR, TL + 0x504, 0, 1, "moves_fc1_tt", VT(0x504));
+            xop(O_UR, TL + 0x508, 0, 0, "user_tt", VT(0x508));
+        }
+        op(O_SETR, ts, RG_TT0, 0);
+        xop(O_UR, TL + 0x508, 0, 0, "user_tables", VP(0x508));
+        xop(O_R, TL + 0x500, 0, 0, "super_tt", VT(0x500));
+        v = run_ops();
+        last_vec = v;
+        ci("tt0_super", ts);
+        ci("tt0_user", tu);
+        ci("logical_and_identity_phys", TL);
+        ci("table_phys", TP);
+        ck("vec", 0, v);
+        ck("user_traps", 5, (ULONG)soft_n);
+        xchk();
+        rend("su_alternate_ttr");
+        hook_set(0);
+    }
+
+    if (!pre("tc_pagesize_switch")) {
+        if (dcount(8192) < 3)
+            skip("tc_pagesize_switch", "the pool has fewer than three 8 KB data pages");
+        else {
+            static ULONG rp4[2], rp8[2];
+            ULONG L = dpage(8192, 0), P1 = dpage(8192, 1), P2 = dpage(8192, 2);
+            ULONG tc4, tc8, r4, r8;
+            struct c30 c4;
+            rs(W_PSSW);
+            gb_begin(4096);
+            gb_map(L, P1 + 4096, D_CI);
+            gb_map(L + 4096, P1, D_CI);
+            gb_end();
+            tc4 = mm_cfg.tc;
+            c4 = C3;
+            r4 = IS30 ? r30 : r40;
+            /* second tree with 8 KB pages, in the same table area */
+            if (IS30) {
+                C3.ps = 13;
+                C3.ti[1] = 6;
+                C3.ti[2] = 5;
+                r30 = tnew30(0, 0);
+                gps = 8192;
+                gb_map(L, P2, D_CI);
+                fill30(r30, 0, 0);
+                tc8 = tc30();
+                r8 = r30;
+                rp30(rp4, r4);
+                rp30(rp8, r8);
+                C3 = c4;
+                r30 = r4;
+            } else {
+                P8 = 1;
+                r40 = talloc(512, 512);
+                gb_map(L, P2, D_CI);
+                id40(r40);
+                r8 = r40;
+                tc8 = 0xc000UL;
+                P8 = 0;
+                r40 = r4;
+            }
+            gps = 4096;
+            fill_data();
+            nops = 0;
+            xop(O_R, L + 0x10, 0, 0, "4k_lo", mk(P1 + 4096 + 0x10));
+            xop(O_R, L + 0x1010, 0, 0, "4k_hi", mk(P1 + 0x10));
+            tc_set(0);
+            xop(O_R, L + 0x10, 0, 0, "off", mk(L + 0x10));
+            op(O_SETR, IS30 ? A(rp8) : r8, RG_URP, 0);
+            op(O_SETR, IS30 ? A(rp8) : r8, RG_SRP, 0);
+            op(O_FL, 0, 0, 0);
+            tc_set(tc8);
+            xop(O_R, L + 0x10, 0, 0, "8k_lo", mk(P2 + 0x10));
+            xop(O_R, L + 0x1010, 0, 0, "8k_hi", mk(P2 + 0x1010));
+            xop(O_R, L + 0x1ffc, 0, 0, "8k_end", mk(P2 + 0x1ffc));
+            tc_set(0);
+            xop(O_R, L + 0x1014, 0, 0, "off", mk(L + 0x1014));
+            op(O_SETR, IS30 ? A(rp4) : r4, RG_URP, 0);
+            op(O_SETR, IS30 ? A(rp4) : r4, RG_SRP, 0);
+            op(O_FL, 0, 0, 0);
+            tc_set(tc4);
+            xop(O_R, L + 0x10, 0, 0, "4k_lo", mk(P1 + 4096 + 0x10));
+            xop(O_R, L + 0x1010, 0, 0, "4k_hi", mk(P1 + 0x10));
+            xop(O_R, L + 0x1ffc, 0, 0, "4k_hi_end", mk(P1 + 0xffc));
+            v = run_ops();
+            last_vec = v;
+            ci("logical", L);
+            ci("tc_4k", tc4);
+            ci("tc_8k", tc8);
+            ci("root_4k", r4);
+            ci("root_8k", r8);
+            ci("phys_4k_lo_hi", P1);
+            ci("phys_8k", P2);
+            ck("vec", 0, v);
+            xchk();
+            rend("tc_pagesize_switch");
+        }
+    }
+
+    if (!pre("tc_enable_toggle")) {
+        ULONG tcon;
+        rs(W_TCTOG);
+        tt_tables();
+        tcon = mm_cfg.tc;
+        nops = 0;
+        xop(O_R, TL + 0x500, 0, 0, "on", VP(0x500));
+        op(O_W, TL + 0x510, 0x31415926UL, 0);
+        tc_set(0);
+        xop(O_R, TL + 0x500, 0, 0, "off", VT(0x500));
+        xop(O_R, TL + 0x510, 0, 0, "off", VT(0x510));
+        op(O_W, TL + 0x514, 0x27182818UL, 0);
+        tc_set(tcon);
+        xop(O_R, TL + 0x500, 0, 0, "on", VP(0x500));
+        xop(O_R, TL + 0x510, 0, 0, "on", 0x31415926UL);
+        xop(O_R, TL + 0x514, 0, 0, "on", VP(0x514));
+        tc_set(0);
+        xop(O_R, TL + 0x500, 0, 0, "off", VT(0x500));
+        xop(O_R, TL + 0x514, 0, 0, "off", 0x27182818UL);
+        tc_set(tcon);
+        xop(O_R, TL + 0x500, 0, 0, "on", VP(0x500));
+        xop(O_R, TL + 0x504, 0, 0, "on", VP(0x504));
+        v = run_ops();
+        last_vec = v;
+        ci("tc_on", tcon);
+        ci("logical_and_identity_phys", TL);
+        ci("table_phys", TP);
+        ck("vec", 0, v);
+        xchk();
+        ck("write_on_table_page", 0x31415926UL, VL(TP + 0x510));
+        ck("write_on_identity_page", VT(0x510), VL(TL + 0x510));
+        ck("write_off_identity_page", 0x27182818UL, VL(TL + 0x514));
+        ck("write_off_table_page", VP(0x514), VL(TP + 0x514));
+        rend("tc_enable_toggle");
+    }
+
+    if (!pre("exc_mmu_off_cache")) {
+        ULONG P = dpage(4096, 2);
+        rs(W_EXCOFF);
+        tt_tables();
+        mm_cfg.tc = IS60 ? 0x0100UL : 0;            /* E=0 (060: DCO copyback) */
+        mm_cfg.cacr = IS30 ? 0x2101UL : 0x80008000UL;
+        hook_soft();
+        mm_usp = pbase + U_TOP;
+        nops = 0;
+        xop(O_R, P + 0x100, 0, 0, "read", mk(P + 0x100));
+        op(O_W, P + 0x100, 0x600dcafeUL, 0);
+        op(O_TRAP, 0, 0, 0);
+        xop(O_R, P + 0x100, 0, 0, "after_trap", 0x600dcafeUL);
+        op(O_W, P + 0x104, 0x0badf00dUL, 0);
+        op(O_DIVZ, 0, 0, 0);
+        xop(O_R, P + 0x104, 0, 0, "after_divz", 0x0badf00dUL);
+        xop(O_R, P + 0x108, 0, 0, "after_divz", mk(P + 0x108));
+        op(O_W, P + 0x200, 0xfeedfaceUL, 0);
+        op(O_TRAP, 0, 0, 0);
+        xop(O_R, P + 0x200, 0, 0, "after_trap", 0xfeedfaceUL);
+        xop(O_RB, P + 0x201, 0, 0, "byte_after_trap", 0xedUL);
+        op(O_WW, P + 0x202, 0x1234, 0);
+        xop(O_UR, P + 0x200, 0, 0, "user_after_word_write", 0xfeed1234UL);
+        op(O_WB, P + 0x300, 0x5a, 0);
+        op(O_DIVZ, 0, 0, 0);
+        xop(O_R, P + 0x300, 0, 0, "after_byte_write_divz", (mk(P + 0x300) & 0x00ffffffUL) | 0x5a000000UL);
+        op(O_W, P + 0x304, 0x89abcdefUL, 0);
+        op(O_TRAP, 0, 0, 0);
+        xop(O_RW, P + 0x306, 0, 0, "word_after_trap", 0xcdefUL);
+        v = run_ops();
+        last_vec = v;
+        ci("data_phys", P);
+        ci("tc", mm_cfg.tc);
+        ci("cacr_set", mm_cfg.cacr);
+        ck("vec", 0, v);
+        ck("soft_exceptions", 6, (ULONG)soft_n);
+        xchk();
+        ck("memory_100", 0x600dcafeUL, VL(P + 0x100));
+        ck("memory_104", 0x0badf00dUL, VL(P + 0x104));
+        ck("memory_200", 0xfeed1234UL, VL(P + 0x200));
+        ck("memory_300", (mk(P + 0x300) & 0x00ffffffUL) | 0x5a000000UL, VL(P + 0x300));
+        ck("memory_304", 0x89abcdefUL, VL(P + 0x304));
+        rend("exc_mmu_off_cache");
+        hook_set(0);
+    }
+
+    if (!pre("mixed_size_warm")) {
+        if (overlaps(0x00fff000UL, 0x1000) == 0 || overlaps(0x01000000UL, 0x1000))
+            skip("mixed_size_warm", "$01000000-$01000FFF is used by this machine, or the ROM does not end at $00FFFFFF");
+        else {
+            /* byte model of $00FFFFFC-$01000003: [0..3] low side, [4..7] high side */
+            static const int ro[9] = { -4, -3, -2, -1, 0, -2, -1, -1, 0 };
+            static const UBYTE rsz[9] = { 4, 4, 4, 4, 4, 2, 2, 1, 1 };
+            UBYTE mrom[4], mpa[4], mpb[4];
+            ULONG PA = dpage(4096, 0), PB = dpage(4096, 1), B = 0x01000000UL, Dm = IS30 ? tt30(0, 0, 0, 1, 0, 7, 1) : tt40(0, 0, 2, 0);
+            int pass, set, tton, j;
+            rs(W_MIXED);
+            gb_begin(4096);
+            gb_map(B - 0x1000, PA, D_CI);
+            gb_map(B, PB, D_CI);
+            gb_end();
+            fill_data();
+            mm_cfg.tt0 = Dm;
+            for (j = 0; j < 4; j++) {
+                mrom[j] = *(volatile UBYTE *)(B - 4 + j);
+                mpa[j] = *(volatile UBYTE *)(PA + 0xffc + j);
+                mpb[j] = *(volatile UBYTE *)(PB + j);
+            }
+            nops = 0;
+            tton = 1;
+            for (pass = 0; pass < 2; pass++) {
+                for (set = 0; set < 5; set++) {
+                    if (set == 1 || set == 4) {
+                        tton = set == 4;
+                        op(O_SETR, tton ? Dm : 0, RG_TT0, 0);
+                    }
+                    if (set == 2) {
+                        ULONG w = 0x11223344UL + (ULONG)pass;
+                        op(O_W, B - 2, w, 0);
+                        mpa[2] = (UBYTE)(w >> 24); mpa[3] = (UBYTE)(w >> 16);
+                        mpb[0] = (UBYTE)(w >> 8); mpb[1] = (UBYTE)w;
+                    }
+                    if (set == 3) {
+                        op(O_WW, B - 1, 0x5566 + pass, 0);
+                        mpa[3] = 0x55; mpb[0] = (UBYTE)(0x66 + pass);
+                        op(O_WB, B - 2, 0x77, 0);
+                        mpa[2] = 0x77;
+                        op(O_WB, B + 1, 0x88, 0);
+                        mpb[1] = 0x88;
+                    }
+                    for (j = 0; j < 9; j++) {
+                        ULONG e = 0;
+                        int b;
+                        for (b = 0; b < rsz[j]; b++) {
+                            int x = ro[j] + b;
+                            e = (e << 8) | (x < 0 ? (tton ? mrom : mpa)[x + 4] : mpb[x]);
+                        }
+                        xop(rsz[j] == 4 ? O_R : rsz[j] == 2 ? O_RW : O_RB, B + (ULONG)(LONG)ro[j], 0, 0,
+                            tton ? (pass ? "tt_warm" : "tt") : (pass ? "tables_warm" : "tables"), e);
+                    }
+                }
+            }
+            v = run_ops();
+            last_vec = v;
+            ci("tt0", Dm);
+            ci("phys_00fff000", PA);
+            ci("phys_01000000", PB);
+            ck("vec", 0, v);
+            xchk();
+            ck("memory_low", ((ULONG)mpa[0] << 24) | ((ULONG)mpa[1] << 16) | ((ULONG)mpa[2] << 8) | mpa[3],
+               VL(PA + 0xffc));
+            ck("memory_high", ((ULONG)mpb[0] << 24) | ((ULONG)mpb[1] << 16) | ((ULONG)mpb[2] << 8) | mpb[3],
+               VL(PB));
+            rend("mixed_size_warm");
+        }
+    }
+}
+
 /* --- 68030 only: early termination, levels, limits --- */
 static const char W_ETA[] =
     "030 early-termination page descriptor at level A (16 MB): the window's level-A entry maps "
@@ -3076,6 +3670,7 @@ static void run_all(void)
     t_roots();
     t_tt();
     t_cache();
+    t_coherence();
     if (IS30) {
         static const struct c30 l2 = { 15, 0, { 9, 8, 0, 0 }, 2 };
         static const struct c30 l4 = { 12, 0, { 8, 4, 4, 4 }, 4 };

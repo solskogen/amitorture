@@ -424,6 +424,14 @@
   "tbd": false,
   "seen": "amitorture final smoke 2026-11-03; see docs/findings/amiberry-2026-11-03.md"
  },
+ "mmu.tt_ifetch_live": {
+  "ref": "amiberry cpummu30.cpp mmu030_match_ttr_access (~line 728)",
+  "why": "030 TT CI=1 must keep matching accesses out of the on-chip caches (MC68030UM 9.7.3 Cache Inhibit); mmu030_match_ttr_access (used by mmu030_get_ilong/iword and the data paths) does not set mmu030_cache_state = CACHE_DISABLE_MMU like mmu030_match_ttr does, so the code fetched through TT1 (CI) is stored in the logical instruction cache and still hits after TT1 is disabled (JSR returns 2 instead of 1). Seen only where ce_cachable[] marks the pool cacheable (A3000 fast RAM)",
+  "configs": "a3000-68030-*",
+  "when": {},
+  "tbd": false,
+  "seen": "a3000-68030-882-compat (compat/ce/fast cores) with Amiberry interpreter-perf fd8d38f16 and the pre-change base binary (2026-11-27); passes on a4000-68030-882-ce"
+ },
  "mmu.config_exc_tc": {
   "ref": "finding C11",
   "why": "stale fake prefetch after MMU configuration exception (fast 030 MMU core)",

@@ -34,6 +34,7 @@
 	xdef	_p40_ptest,_p40_pflush,_p60_plpa,_p40_cpusha_dc,_p40_cinvl_dc
 	xdef	_p40_cpushl_dc
 	xdef	_mm_moves_get,_mm_moves_put
+	xdef	_mm_setreg,_mm_user_get,_mm_trap1,_mm_divz
 	xdef	_sn_rd,_sn_rd_at,_sn_wr,_sn_wr_at,_sn_addq,_sn_addq_at
 	xdef	_sn_rdpi,_sn_rdpi_at,_sn_wrpi,_sn_wrpi_at
 	xdef	_sn_urd,_sn_urd_at,_sn_uwr,_sn_uwr_at
@@ -530,6 +531,83 @@ _mm_moves_put:
 .o:	nop
 	dc.w	$4e7b,$2001		; movec d2,dfc
 	move.l	(sp)+,d2
+	rts
+
+;
+; void mm_setreg(ULONG which, ULONG val): write one MMU register without an
+; ATC flush (the coherence cases). which: 0 TC, 1 TT0/DTT0, 2 TT1/DTT1,
+; 3 ITT0, 4 ITT1 (040/060), 5 CRP/URP, 6 SRP.
+;   030: PMOVEFD (FD=1: no flush, MC68030UM 9.7.5.1) from (a0), a0 -> val for
+;        TC/TT0/TT1; for CRP/SRP val is the address of the 64-bit value.
+;   040/060: MOVEC (MOVEC does not flush the ATCs, MC68040UM 3.7.4), with a
+;        NOP on either side.
+_mm_setreg:
+	move.l	4(sp),d1
+	lea	8(sp),a0
+	move.l	(a0),d0
+	cmp.w	#3,_mm_fam
+	bne.s	.s40
+	cmp.w	#5,d1
+	blo.s	.s30
+	move.l	d0,a0			; CRP/SRP: a0 -> 64-bit root pointer
+	cmp.w	#5,d1
+	beq.s	.crp
+	dc.w	$f010,$4900		; pmovefd (a0),srp
+	rts
+.crp:	dc.w	$f010,$4d00		; pmovefd (a0),crp
+	rts
+.s30:	tst.w	d1
+	bne.s	.t0
+	dc.w	$f010,$4100		; pmovefd (a0),tc
+	rts
+.t0:	subq.w	#1,d1
+	bne.s	.t1
+	dc.w	$f010,$0900		; pmovefd (a0),tt0
+	rts
+.t1:	dc.w	$f010,$0d00		; pmovefd (a0),tt1
+	rts
+.s40:	nop
+	add.w	d1,d1
+	move.w	.tab(pc,d1.w),d1
+	jmp	.tab(pc,d1.w)
+.tab:	dc.w	.tc-.tab,.d0-.tab,.d1-.tab,.i0-.tab,.i1-.tab,.u-.tab,.s-.tab
+.tc:	dc.w	$4e7b,$0003		; movec d0,tc
+	bra.s	.o
+.d0:	dc.w	$4e7b,$0006		; movec d0,dtt0
+	bra.s	.o
+.d1:	dc.w	$4e7b,$0007		; movec d0,dtt1
+	bra.s	.o
+.i0:	dc.w	$4e7b,$0004		; movec d0,itt0
+	bra.s	.o
+.i1:	dc.w	$4e7b,$0005		; movec d0,itt1
+	bra.s	.o
+.u:	dc.w	$4e7b,$0806		; movec d0,urp
+	bra.s	.o
+.s:	dc.w	$4e7b,$0807		; movec d0,srp
+.o:	nop
+	rts
+
+; ULONG mm_user_get(ULONG addr): MOVE.L (A0),D0 in user mode (USP = mm_usp),
+; then TRAP #1 (vector 33); the C hook sets S in the stacked SR, so the RTE
+; comes back here in supervisor mode on the same SSP
+_mm_user_get:
+	move.l	4(sp),a0
+	move.l	_mm_usp,a1
+	move.l	a1,usp
+	andi.w	#$dfff,sr
+	move.l	(a0),d0
+	trap	#1
+	rts
+; void mm_trap1(void): TRAP #1 (the C hook returns with RTE)
+_mm_trap1:
+	trap	#1
+	rts
+; void mm_divz(void): DIVU.W by zero (vector 5; the C hook returns with RTE
+; to the next instruction)
+_mm_divz:
+	moveq	#1,d0
+	moveq	#0,d1
+	divu.w	d1,d0
 	rts
 
 ; ------------------------------------------------------------------ snippets
