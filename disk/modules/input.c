@@ -578,7 +578,7 @@ static const UBYTE kset[] = {
 static void kbd_set_test(void)
 {
     UBYTE gd[N_KSET], gu[N_KSET], hd[N_KSET], hu[N_KSET], x;
-    int i, n = 0, r = 1, nobyte = 0, step = AMT_QUICK() ? 4 : 1, bad = -1, tried = 0;
+    int i, n = 0, r = 1, nobyte = 0, step = AMT_QUICK() ? 4 : 1, bad = -1, tried = 0, stuck_sp = 0;
     ULONG extra = 0;
     UBYTE extra_b[4];
     UBYTE extra_after[4];
@@ -594,14 +594,24 @@ static void kbd_set_test(void)
         if (r <= 0)
             break;
         hu[n] = r == 1;
-        /* no further byte for this key */
-        while (kbd_wait(&x, 3)) {
-            cia_kbd_handshake();
-            if (extra < 4) {
-                extra_b[extra] = x;
-                extra_after[extra] = c;
+        /* no further byte for this key (bounded in case CIA-A ICR_SP is stuck) */
+        {
+            int drain = 0;
+            while (drain < 64 && kbd_wait(&x, 3)) {
+                cia_kbd_handshake();
+                if (extra < 4) {
+                    extra_b[extra] = x;
+                    extra_after[extra] = c;
+                }
+                extra++;
+                drain++;
             }
-            extra++;
+            if (drain >= 64) {
+                stuck_sp = 1;
+                n++;
+                tried = i;
+                break;
+            }
         }
         nobyte = (!hd[n] && !hu[n]) ? nobyte + 1 : 0;
         if (bad < 0 && (!hd[n] || !hu[n] || gd[n] != kbd_enc(c) || gu[n] != kbd_enc(c | 0x80)))
@@ -625,7 +635,7 @@ static void kbd_set_test(void)
         json_hexn("stopped_at", kset[i], 2);
         json_obj_end();
         amt_case_close();
-    } else if (bad < 0 && nobyte < 3) {
+    } else if (bad < 0 && nobyte < 3 && !stuck_sp) {
         amt_case_open("kbd_keycode_set", AMT_ST_PASS);
         json_obj("in");
         json_int("keys", n);
@@ -659,6 +669,8 @@ static void kbd_set_test(void)
         json_arr_end();
         if (nobyte >= 3)
             json_str("stopped", "3 keys in a row gave no byte at all");
+        else if (stuck_sp)
+            json_str("stopped", "CIA-A ICR_SP stayed asserted while draining extra bytes (capped at 64)");
         json_obj_end();
         json_obj("in");
         json_int("keys", n);
@@ -683,6 +695,8 @@ static void kbd_set_test(void)
         json_obj_end();
         json_obj("got");
         json_int("extra_bytes", (long)extra);
+        if (stuck_sp)
+            json_bool("drain_capped", 1);
         json_arr("first");      /* [after key, sdr, decoded] */
         for (k = 0; k < extra && k < 4; k++) {
             json_arr(0);

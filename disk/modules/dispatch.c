@@ -254,8 +254,17 @@ static UWORD ds_exec(UWORD b, int trunc, struct st *g, int copy)
                    (ds_vec == 2 || ds_vec == 3) ? ds_frame[4] : ds_frame[0];
         int fsz = 6;
         if (AMT_CPU() != AMT_CPU_68000) {
-            UWORD fmt = ds_frame[3] >> 12;
-            fsz = fmt == 2 ? 12 : 8;
+            switch (ds_frame[3] >> 12) {
+            case 0: case 1: fsz = 8; break;
+            case 2: case 3: fsz = 12; break;
+            case 4: fsz = 16; break;
+            case 7: fsz = 60; break;
+            case 8: fsz = 58; break;
+            case 9: fsz = 20; break;
+            case 10: fsz = 32; break;
+            case 11: fsz = 92; break;
+            default: fsz = 8; break;
+            }
         } else if (ds_vec == 2 || ds_vec == 3) {
             fsz = 14;
         }
@@ -531,7 +540,7 @@ static void report(const struct ds_case *c, UWORD n, int st)
     regs_obj("expect", &F.exp, &F.got, 1);
     regs_obj("got", &F.got, &F.exp, 1);
     json_obj("ctx");
-    json_hex("window_base", (ULONG)M);
+    json_hex("undef_window_base", (ULONG)M);
     json_str("regs", "a0-a3/a6/a7 are offsets from window_base; win entries are offset:byte; ccr compared on "
                      "ccr_mask (the defined flags)");
     json_int("failing_blocks", F.nfail);

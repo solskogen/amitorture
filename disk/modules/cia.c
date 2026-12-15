@@ -1522,7 +1522,10 @@ static void pra_read_rate(void)
         json_int("max_reads_per_e", PRA_READS_PER_E_MAX);
         json_obj_end();
         json_obj("got");
+        json_str("rate", "above max_reads_per_e");
+        json_obj("timing");
         json_int("reads_per_e", best ? (long)((E2CC(PRA_READS_N) + best / 2) / best) : -1);
+        json_obj_end();
         json_obj_end();
         json_str("why", "CIA accesses are synchronised to the E clock (one per E clock, 5 colour clocks): "
                         "4096 reads of CIA-A PRA must not take less than 1/32 of that, or CIA delay and "

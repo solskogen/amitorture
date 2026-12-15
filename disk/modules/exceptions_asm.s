@@ -636,6 +636,10 @@ _xs_trd_n2:
 ; MOVES (68010+): d0 = function code for SFC/DFC, a0 = buffer
 	xdef	_xs_moves
 _xs_moves:
+	dc.w	$4e7a,$7000		; movec sfc,d7 (save original SFC)
+	move.l	d7,-(sp)
+	dc.w	$4e7a,$7001		; movec dfc,d7 (save original DFC)
+	move.l	d7,-(sp)
 	dc.w	$4e7b,$0000		; movec d0,sfc
 	dc.w	$4e7b,$0001		; movec d0,dfc
 	dc.w	$0e90,$1000		; moves.l (a0),d1
@@ -645,6 +649,10 @@ _xs_moves:
 	move.l	a1,d4
 	dc.w	$4e7a,$5000		; movec sfc,d5
 	dc.w	$4e7a,$6001		; movec dfc,d6
+	move.l	(sp)+,d7
+	dc.w	$4e7b,$7001		; movec d7,dfc (restore original DFC)
+	move.l	(sp)+,d7
+	dc.w	$4e7b,$7000		; movec d7,sfc (restore original SFC)
 	rts
 
 ; VBR (68010+): d0 = new VBR, then TRAP #5 through it. The xr stub resumes

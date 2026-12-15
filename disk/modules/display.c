@@ -197,6 +197,17 @@ static void cop_palette(void)
 /* the frame wait_vbl last saw begin (~0: none, the VBL interrupt stalled) */
 static ULONG vbl_seen = ~0UL;
 
+static void wait_progress(UWORD now, UWORD last, ULONG *budget)
+{
+    /* A fast CPU can poll more than a million times in one frame. */
+    if (now != last)
+        *budget = 1000000;
+    else if (!--*budget) {
+        amt_set_sr(0x2000);
+        amt_abort(AMT_ABORT_WATCHDOG);
+    }
+}
+
 static int wait_vbl(void)
 {
     ULONG f = amt_frames_now();
@@ -204,11 +215,12 @@ static int wait_vbl(void)
     UWORD last = hw_vline(), v;
     int wraps = 0;
     while (amt_frames_now() == f) {
-        if (!--budget || amt_ticks() - t0 > 4 * 71051UL) {
+        if (amt_ticks() - t0 > 4 * 71051UL) {
             amt_set_sr(0x2000);
             amt_abort(AMT_ABORT_WATCHDOG);
         }
         v = hw_vline();
+        wait_progress(v, last, &budget);
         if (v < last && ++wraps > 3) {
             vbl_seen = ~0UL;
             return 0;
@@ -277,11 +289,16 @@ static void display_off(void)
 static void wait_line(UWORD y)
 {
     ULONG budget = 1000000;
-    while (hw_vline() < y)
-        if (!--budget) {
+    UWORD last = hw_vline(), v;
+    int wraps = 0;
+    while ((v = hw_vline()) < y) {
+        wait_progress(v, last, &budget);
+        if (v < last && last - v > 100 && ++wraps > 3) {
             amt_set_sr(0x2000);
             amt_abort(AMT_ABORT_WATCHDOG);
         }
+        last = v;
+    }
 }
 
 /* Timing-independent collision read. The scene is static from frame to
@@ -2112,17 +2129,14 @@ static void id_tests(void)
                  "no independently corroborated Denise ID register; OCS floating-bus coincidences cannot identify Denise");
         return;
     } else {
-        ok = lo != 0xf8 && (stable || (lo != 0xfc && lo != 0xf8));
-        why = "without Alice there is no Lisa, so bits 7-0 must not read $F8; an ECS Denise ID ($FC, "
-              "HRM appendix C) must read the same every time";
+        ok = stable && lo == 0xfc;
+        why = "ECS Denise must read DENISEID bits 7-0 = $FC stably on every read "
+              "(HRM appendix C)";
     }
     amt_case_open("deniseid", ok ? AMT_ST_PASS : AMT_ST_FAIL);
     if (!ok) {
         json_obj("expect");
-        if (alice)
-            json_hexn("low_byte", 0xf8, 2);
-        else
-            json_str("low_byte", "not $F8");
+        json_hexn("low_byte", alice ? 0xf8 : 0xfc, 2);
         json_int("stable", 1);
         json_obj_end();
         json_obj("got");
@@ -2148,12 +2162,21 @@ static ULONG count_reads(void)
 {
     volatile UWORD *p = (volatile UWORD *)(pool + OFF_WORK);
     ULONG n = 0, budget = 1000000;
-    UWORD sr = amt_get_sr();
+    UWORD sr = amt_get_sr(), last, v;
+    int wraps = 0;
     wait_vbl();
     amt_set_sr(0x2700);
     wait_line(0x60);
-    while (hw_vline() < 0xa0) {
-        if (!--budget) {
+    last = hw_vline();
+    while ((v = hw_vline()) < 0xa0) {
+        if (v != last) {
+            budget = 1000000;
+            if (v < last && last - v > 100 && ++wraps > 3) {
+                amt_set_sr(sr);
+                amt_abort(AMT_ABORT_WATCHDOG);
+            }
+            last = v;
+        } else if (!--budget) {
             amt_set_sr(sr);
             amt_abort(AMT_ABORT_WATCHDOG);
         }
@@ -2223,11 +2246,11 @@ static ULONG dma_case(const char *id, int res, int np, UWORD fm, const char *ref
     amt_case_open(id, ok ? AMT_ST_PASS : AMT_ST_FAIL);
     if (ref_id) {
         json_bool("engine_dep", 1);
-        json_obj("expected");
-        json_str("vs", ref_id);
-        json_str("rule", ge ? "reads >= reference - 10%" : "reads <= reference + 10% + 16");
-        json_obj_end();
         if (!ok) {
+            json_obj("expect");
+            json_str("vs", ref_id);
+            json_str("rule", ge ? "reads >= reference - 10%" : "reads <= reference + 10% + 16");
+            json_obj_end();
             json_obj("got");
             json_int(ge ? "reads_lt" : "reads_gt", (long)lim);
             json_obj_end();
@@ -2601,6 +2624,8 @@ void amt_run_display(void)
         CU(FMODE) = 0;
         CU(BPLCON4) = 0x0011;
     }
+    if (ecsa)
+        CU(BEAMCON0) = pal ? 0x0020 : 0x0000;
     if (ecsd)
         CU(BPLCON3) = 0x0c00;
     CU(BPLCON1) = 0;

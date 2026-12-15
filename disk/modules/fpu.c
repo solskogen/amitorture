@@ -46,7 +46,7 @@ ULONG fpu_fmovem_predec(const ULONG *src, ULONG *dst_end);
 void fpu_dyn_run(void);
 extern UBYTE fpu_dyn_buf[320];
 void fpu_ctl_rw(ULONG *out);
-void fpu_const_regs(ULONG *out);
+void fpu_const_regs(ULONG *out, ULONG do_fseq);
 extern ULONG fpu_const_buf[];
 void fpu_after_trap(ULONG *out);
 void fpu_trap_run(void);
@@ -179,11 +179,12 @@ static const ULONG all_ones[3] = { 0xffffffffUL, 0xffffffffUL, 0xffffffffUL };
 static int vec_ok(const struct fvec *v, const struct fout *o)
 {
     ULONG tol = v->flags >> 8;
+    ULONG tol2 = (v->res2[0] | v->res2[1] | v->res2[2]) ? tol : 0;
     if ((o->fpsr ^ v->fpsr) & v->fpsr_mask)
         return 0;
     if (!x_ok(v->res, o->res, v->rmask, tol, prec_shift(v->fpcr)))
         return 0;
-    return x_ok(v->res2, o->res2, all_ones, tol, prec_shift(v->fpcr));
+    return x_ok(v->res2, o->res2, all_ones, tol2, prec_shift(v->fpcr));
 }
 
 /* ------------------------------------------------------------ tables */
@@ -1070,18 +1071,21 @@ static const char *const const_what[6] = {
     "FPCR after FMOVE.L D0,FPCR (D0 = $10 from MOVE.L #imm)",
     "D1 after FMOVE.L FP0,D1 (FP0 = 7; D1 = 5 from MOVEQ before)",
     "FPIAR after FMOVE.L D2,FPIAR (D2 = $12345678 from MOVE.L #imm)",
-    "A1 after FMOVE.S (A1)+,FP1 (A1 from LEA): advanced by 4",
+    "A1 advance after FMOVE.S (A1)+,FP1 (A1 from LEA): +4",
     "FP1 after FMOVE.S (A1)+,FP1 (2.0), as an integer",
     "D3 after FSEQ D3 (D3 = -1 from MOVEQ; the result 2.0 is not zero): low byte cleared",
 };
 static ULONG const_got[6], const_want[6], const_bad_i;
+static int const_do_fseq;
+static long const_r;
 
 static ULONG const_fn(ULONG iter)
 {
-    ULONG i;
+    ULONG i, n = const_do_fseq ? 6 : 5;
     (void)iter;
-    fpu_const_regs(const_got);
-    for (i = 0; i < 6; i++)
+    fpu_const_regs(const_got, (ULONG)const_do_fseq);
+    const_got[3] -= (ULONG)fpu_const_buf;
+    for (i = 0; i < n; i++)
         if (const_got[i] != const_want[i]) {
             const_bad_i = i;
             return i + 1;
@@ -1089,19 +1093,37 @@ static ULONG const_fn(ULONG iter)
     return 0;
 }
 
-static void case_const_regs(void)
+static void const_run(void)
 {
     ULONG first, bad;
-    long r;
+    const_r = amt_hot_checked(const_fn, amt_hot_reps(), &first, &bad);
+}
+
+static void case_const_regs(int do_fseq)
+{
+    int code;
+    const_do_fseq = do_fseq;
     const_want[0] = 0x10;
     const_want[1] = 7;
     const_want[2] = 0x12345678UL;
-    const_want[3] = (ULONG)fpu_const_buf + 4;
+    const_want[3] = 4;
     const_want[4] = 2;
     const_want[5] = 0xffffff00UL;
-    r = amt_hot_checked(const_fn, amt_hot_reps(), &first, &bad);
+    const_r = -1;
+    code = amt_try(const_run);
+    if (code) {
+        fpu_after_trap(at);
+        amt_case_open("const_regs", AMT_ST_FAIL);
+        json_obj("expect");
+        json_int("trap", 0);
+        json_obj_end();
+        trap_ctx((ULONG)fpu_const_regs, 0, code);
+        json_str("why", "an unexpected exception interrupted fpu_const_regs");
+        amt_case_close();
+        return;
+    }
     fpu_reset();
-    if (r < 0) {
+    if (const_r < 0) {
         amt_case("const_regs", AMT_ST_PASS, 0);
         return;
     }
@@ -1113,7 +1135,7 @@ static void case_const_regs(void)
     json_hexn("value", const_got[const_bad_i], 8);
     json_obj_end();
     json_str("what", const_what[const_bad_i]);
-    json_int("hot_repetition", r);
+    json_int("hot_repetition", const_r);
     json_str("why", "a register set from a constant just before an FPU instruction must be the value the FPU instruction reads, and the value it writes must stay");
     amt_case_close();
 }
@@ -1476,7 +1498,7 @@ void amt_run_fpu(void)
     case_pred_ccr(!is060 || (amt_par.flags & AMT_F_FPUCOMPAT));
     case_fmovem();
     case_grids();
-    case_const_regs();
+    case_const_regs(!is060 || (amt_par.flags & AMT_F_FPUCOMPAT));
     run_traps();
     run_excs();
 

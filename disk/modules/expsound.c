@@ -578,6 +578,8 @@ static void hook_toccata(ULONG pending)
         } else
             pb_spur++;
         CREG(R_INTREQ) = INT_EXTER;
+        CREG(R_INTREQ) = INT_EXTER;
+        (void)CREG(R_INTREQR);
     }
 }
 
@@ -600,6 +602,8 @@ static void hook_prelude(ULONG pending)
         } else
             pb_spur++;
         CREG(R_INTREQ) = INT_EXTER;
+        CREG(R_INTREQ) = INT_EXTER;
+        (void)CREG(R_INTREQR);
     }
 }
 
@@ -667,7 +671,8 @@ static void play(int fi, int intena, int mark)
     ULONG total = !intena ? FIFO_SIZE : AMT_QUICK() ? f->qbytes : f->bytes;
     ULONG expect = intena ? (total - FIFO_SIZE) / FIFO_HALF + 1 : 0;
     ULONG period_cck = (FIFO_HALF / f->bps) * 2UL * amt_cck_hz() / f->rate2;
-    ULONG dur_frames = (total / f->bps) * 2 * 50 / f->rate2 + 1;
+    ULONG fps = amt_probe_result.pal ? 50UL : 60UL;
+    ULONG dur_frames = (total / f->bps) * 2 * fps / f->rate2 + 1;
     ULONG t0, to;
     int completed, drained = -1, marked = 0;
     char tag[40];
@@ -725,7 +730,7 @@ static void play(int fi, int intena, int mark)
     completed = pb_left == 0 && pb_irq >= expect;
     /* let the FIFO drain: 2 interrupt periods + 4 frames */
     {
-        ULONG w = (FIFO_SIZE / f->bps) * 2 * 50 / f->rate2 + 4;
+        ULONG w = (FIFO_SIZE / f->bps) * 2 * fps / f->rate2 + 4;
         ULONG t1 = frames();
         while (frames() - t1 < w)
             ;
@@ -1044,7 +1049,7 @@ static ULONG ucaps;
 
 static volatile ULONG u_irq, u_spur, u_t0, u_t1, u_bad_status;
 static volatile UBYTE u_expected_status;
-static volatile UBYTE u_seq[8];
+static volatile UBYTE u_seq[8], u_last_status;
 
 static void hook_uae(ULONG pending)
 {
@@ -1061,10 +1066,13 @@ static void hook_uae(ULONG pending)
             u_t1 = t;
             if (u_irq < 8)
                 u_seq[u_irq] = v;
+            u_last_status = v;
             u_irq++;
         } else
             u_spur++;
         CREG(R_INTREQ) = INT_EXTER;
+        CREG(R_INTREQ) = INT_EXTER;
+        (void)CREG(R_INTREQR);
     }
 }
 
@@ -1172,6 +1180,7 @@ static void u_play_and_wait(ULONG setaddr, ULONG endbits, ULONG to_frames)
 {
     ULONG t0;
     u_irq = u_spur = 0;
+    u_last_status = 0;
     irq_entries = irq_storm = 0;
     CREG(R_INTREQ) = INT_EXTER;
     amt_irq_hook[6] = hook_uae;
@@ -1182,7 +1191,7 @@ static void u_play_and_wait(ULONG setaddr, ULONG endbits, ULONG to_frames)
     es_wl(UL(S0 + 0x80), setaddr);           /* set pointer: starts the stream */
     t0 = frames();
     while (frames() - t0 < to_frames) {
-        if (u_irq && (u_seq[(u_irq - 1) & 7] & endbits) == endbits)
+        if (u_irq && (u_last_status & endbits) == endbits)
             break;
     }
     u_wait_frames(5);

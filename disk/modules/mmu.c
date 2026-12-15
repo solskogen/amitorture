@@ -29,11 +29,11 @@
 #include "mod.h"
 #include "cpu_checks.h"
 
-#define POOL_SIZE  59392UL
-#define T_SIZE     (16UL * 1024)     /* tables */
-#define U_TOP      (18UL * 1024)     /* user stack top (below: user stack) */
+#define POOL_SIZE  75776UL
+#define T_SIZE     (32UL * 1024)     /* tables */
+#define U_TOP      (34UL * 1024)     /* user stack top (below: user stack) */
 
-AMT_MODULE(mmu, 20, AMT_PH_BARE, 0, 0, 59392);
+AMT_MODULE(mmu, 20, AMT_PH_BARE, 0, 0, 75776);
 
 /* ------------------------------------------------------------ asm side */
 struct mm_regs {
@@ -123,11 +123,11 @@ static void tb_reset(void) { tp = tlo; t_over = 0; }
 static ULONG talloc(ULONG size, ULONG align)
 {
     ULONG a = (tp + align - 1) & ~(align - 1), i;
-    if (a + size > thi) {
+    if (t_over || a + size > thi) {
         t_over = 1;
-        a = tlo;                  /* keeps the pointers in the pool */
-    } else
-        tp = a + size;
+        return tlo;               /* do not zero tlo; RUN() skips mm_run() */
+    }
+    tp = a + size;
     for (i = 0; i < size; i += 4)
         VL(a + i) = 0;
     return a;
@@ -209,6 +209,8 @@ static ULONG *slot30(ULONG la, int lev)
 static void fill30(ULONG t, int lev, ULONG base)
 {
     ULONG n = 1UL << C3.ti[lev], i;
+    if (t_over)
+        return;
     for (i = 0; i < n; i++) {
         ULONG *e = ent30(t, i), la = base + (i << sh30(lev));
         if (e[0] == 0) {
@@ -251,10 +253,10 @@ static void id40(ULONG root)
 {
     int i;
     ULONG a;
-    for (i = 0; i < nneed; i++)
-        for (a = need[i].lo & ~(PS40 - 1); a < need[i].hi; a += PS40) {
+    for (i = 0; i < nneed && !t_over; i++)
+        for (a = need[i].lo & ~(PS40 - 1); a < need[i].hi && !t_over; a += PS40) {
             ULONG *s = slot40r(root, a);
-            if (!*s)
+            if (!t_over && !*s)
                 *s = a | CM_CI | 1;
         }
 }
@@ -654,6 +656,11 @@ static ULONG RUN(void (*fn)(void))
     nsn = 0;
     run_ops_last = fn == b_ops;
     run_fn = A(fn);
+    if (t_over) {
+        mm_vec = 0;
+        mm_nlog = 0;
+        return 0;
+    }
     if (!(mm_cfg.flags & 1)) {
         if (run_ops_last) {
             for (i = 0; i < nops; i++)
@@ -963,8 +970,10 @@ static void hexstr(char *p, ULONG v)
 static void rend(const char *id)
 {
     int i, j;
-    if (t_over && !nfe)
+    if (t_over) {
+        nfe = 0;
         ck("table_area_overflow", 0, 1);
+    }
     if (!nfe) {
         amt_case(id, AMT_ST_PASS, 0);
         return;
@@ -1180,7 +1189,7 @@ static void t_basic(void)
     ck("read_l0_10", mk(P1 + 0x10), ops[0].r);
     ck("read_l1_ff0", mk(P0 + 0xff0), ops[1].r);
     ck("read_byte_l0_7ff", mk(P1 + 0x7fc) & 0xff, ops[2].r);
-    if (nfe && !walked() && (ops[0].r ^ MKX) - dlo >= dhi - dlo &&
+    if (!t_over && nfe && !walked() && (ops[0].r ^ MKX) - dlo >= dhi - dlo &&
         (ops[1].r ^ MKX) - dlo >= dhi - dlo) {
         /* TC.E=1 was accepted but the MMU never walked the tables. If the
          * probe itself saw a table walk (030 "mmu030:walk u=N"), this CPU

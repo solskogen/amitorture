@@ -564,6 +564,8 @@ static void vint_hook(ULONG pending)
         CREG(R_INTENA) = bits;
     }
     CREG(R_INTREQ) = (UWORD)(pending & bits);
+    CREG(R_INTREQ) = (UWORD)(pending & bits);
+    (void)CREG(R_INTREQR);
 }
 
 static void vint_run(void)

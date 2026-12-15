@@ -246,16 +246,18 @@ _fpu_ctl_rw:
 	rts
 
 ; ---------------------------------------------------------------- constant registers
-; void fpu_const_regs(ULONG out[6]): 68k registers set from constants (moveq,
-; move.l #imm, lea) just before FPU instructions that read or write them, in
-; one straight-line block, so a JIT translates it as one block and still has
-; the constants in its own state when it compiles the FPU instruction.
+; void fpu_const_regs(ULONG out[6], ULONG do_fseq): 68k registers set from
+; constants (moveq, move.l #imm, lea) just before FPU instructions that read or
+; write them, in one straight-line block, so a JIT translates it as one block
+; and still has the constants in its own state when it compiles the FPU
+; instruction.
 ;   out[0] FPCR after fmove.l d0,fpcr (d0 = $10)
 ;   out[1] d1 after fmove.l fp0,d1 (fp0 = 7 from moveq #7,d1; d1 = 5 before)
 ;   out[2] FPIAR after fmove.l d2,fpiar (d2 = $12345678)
 ;   out[3] a1 after fmove.s (a1)+,fp1 (a1 = fpu_const_buf before)
 ;   out[4] fp1 as an integer (2: fpu_const_buf holds 2.0)
-;   out[5] d3 after fseq d3 (d3 = -1 before; the last result, 2.0, is not zero)
+;   out[5] d3 after fseq d3 (only when do_fseq != 0; FScc is unimplemented on
+;          strict 68060: d3 = -1 before; the last result, 2.0, is not zero)
 _fpu_const_regs:
 	move.l	4(sp),a0
 	movem.l	d2-d3,-(sp)
@@ -275,9 +277,12 @@ _fpu_const_regs:
 	fmove.s	(a1)+,fp1
 	move.l	a1,12(a0)
 	fmove.l	fp1,16(a0)
+	tst.l	16(sp)			; do_fseq (past saved d2-d3, return PC, out)
+	beq.s	.no_fseq
 	moveq	#-1,d3
 	fseq	d3
 	move.l	d3,20(a0)
+.no_fseq:
 	movem.l	(sp)+,d2-d3
 	rts
 

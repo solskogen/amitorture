@@ -47,14 +47,31 @@ ULONG mem_cas2(ULONG *addr2, ULONG *dc2, const ULONG *du2, ULONG size, ULONG ccr
 void  mem_cacr_or(ULONG bits);
 /* memory_040.s */
 void  mem_move16(ULONG src, ULONG dst, ULONG lines);
-void  mem_cpusha_dc(void);
+void  mem_cpusha_dc(ULONG is060);
 void  mem_cinvl_dc(ULONG a);
 extern ULONG mem_m16_a0, mem_m16_a1;
 
 static int c020;            /* misaligned word/long allowed */
 static int fam;             /* 0: 000/010, 2: 020, 3: 030, 4: 040/060 */
-static int is060;
+static int is060, mmu_on;
 static char idbuf[40];
+
+static int pfx(const char *s, const char *p)
+{
+    while (*p)
+        if (*s++ != *p++)
+            return 0;
+    return 1;
+}
+
+static int probe_tc_enabled(void)
+{
+    int i;
+    for (i = 0; i < amt_probe_result.n_how && i < AMT_PROBE_HOW_MAX; i++)
+        if (amt_probe_result.how[i] && pfx(amt_probe_result.how[i], "tc:e=1"))
+            return 1;
+    return 0;
+}
 
 static const char *cid(const char *kind, const char *test)
 {
@@ -74,7 +91,7 @@ static void dc_push(void)
     if (fam == 3)
         mem_cacr_or(0x0800);         /* 68030 CD: clear the (write-through) data cache */
     else if (fam == 4)
-        mem_cpusha_dc();
+        mem_cpusha_dc((ULONG)is060);
 }
 
 static ULONG pat(int i)
@@ -813,8 +830,12 @@ static void t_rom_write(void)
         mem_wr(a, sz, ~r0);
         if (fam == 3)
             mem_cacr_or(0x0800);
-        else if (fam == 4)
-            mem_cinvl_dc(a);
+        else if (fam == 4) {
+            if (mmu_on)
+                mem_cpusha_dc((ULONG)is060);
+            else
+                mem_cinvl_dc(a);
+        }
         r1 = mem_rd(a, sz);
         if (r1 != r0)
             mem_wr(a, sz, r0);          /* writable: put it back at once */
@@ -900,6 +921,7 @@ void amt_run_memory(void)
     case AMT_CPU_68EC030: case AMT_CPU_68030: fam = 3; break;
     default: fam = 4; break;
     }
+    mmu_on = fam == 4 && probe_tc_enabled();
     if (!mem_os_ran) {
         amt_case("regions", AMT_ST_UNTESTABLE, "memory_os (module 25) did not run: no test blocks");
     } else {

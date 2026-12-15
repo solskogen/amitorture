@@ -300,6 +300,8 @@ static void hook_l2(ULONG pending)
         } else
             n_foreign++;
         CREG(R_INTREQ) = INT_PORTS;
+        CREG(R_INTREQ) = INT_PORTS;
+        (void)CREG(R_INTREQR);
     }
 }
 
@@ -311,6 +313,8 @@ static void hook_l6(ULONG pending)
         n_l6++;
         n_foreign++;                     /* no A2065 status identifies this source */
         CREG(R_INTREQ) = INT_EXTER;
+        CREG(R_INTREQ) = INT_EXTER;
+        (void)CREG(R_INTREQR);
     }
 }
 
@@ -795,39 +799,9 @@ static void t_external(void)
         amt_case_close();
         return;
     }
-    {
-        volatile UBYTE *r = ram + RBUF_OFF + found * BUFSZ;
-        int ok = 1;
-        for (i = 0; i < 6; i++)
-            if (es_rb(r + i) != padr[i] || es_rb(r + 32 + i) != padr[i])
-                ok = 0;
-        for (i = 0; i < 4; i++)
-            if (es_rb(r + 28 + i) != tpa[i] || es_rb(r + 38 + i) != spa[i])
-                ok = 0;
-        rmd1 = ram_rw(RDR_OFF + found * 8 + 2);
-        if ((rmd1 & 0xff00) != (D_STP | D_ENP))
-            ok = 0;
-        if (ok)
-            amt_case("a2065_ext_arp", AMT_ST_PASS, 0);
-        else {
-            amt_case_open("a2065_ext_arp", AMT_ST_FAIL);
-            json_obj("expect");
-            json_str("dst_and_tha", "02:00:5a:a2:06:05");
-            json_str("spa_tpa", "10.0.2.2 -> 10.0.2.15");
-            json_hexn("rmd1_hi", D_STP | D_ENP, 4);
-            json_obj_end();
-            json_obj("got");
-            json_hexn("rmd1", rmd1, 4);
-            json_hex("dst0_3", (ULONG)es_rb(r) << 24 | (ULONG)es_rb(r + 1) << 16 | (ULONG)es_rb(r + 2) << 8 | es_rb(r + 3));
-            json_hex("spa", (ULONG)es_rb(r + 28) << 24 | (ULONG)es_rb(r + 29) << 16 | (ULONG)es_rb(r + 30) << 8 | es_rb(r + 31));
-            json_hex("tpa", (ULONG)es_rb(r + 38) << 24 | (ULONG)es_rb(r + 39) << 16 | (ULONG)es_rb(r + 40) << 8 | es_rb(r + 41));
-            json_obj_end();
-            json_str("why", "the ARP reply must be addressed to our PADR (Ethernet destination and ARP target "
-                     "hardware address) and carry sender 10.0.2.2 / target 10.0.2.15, received without error");
-            ctx_board();
-            amt_case_close();
-        }
-    }
+    /* a2065_arp_reply() already validated destination/target MAC, sender/target
+     * IPs, length, and D_STP|D_ENP flags without errors. */
+    amt_case("a2065_ext_arp", AMT_ST_PASS, 0);
 }
 
 static void a2065_board(const struct amt_probe_board *bd)
@@ -883,6 +857,8 @@ static void z_hook(ULONG pending, UWORD bit, volatile ULONG *cnt)
          * device: that would clear pending independently of its ACK path. */
         CREG(R_INTENA) = INT_PORTS | INT_EXTER;
         CREG(R_INTREQ) = bit;
+        CREG(R_INTREQ) = bit;
+        (void)CREG(R_INTREQR);
     }
 }
 static void z_hook2(ULONG p) { z_hook(p, INT_PORTS, &z_l2); }
@@ -1045,32 +1021,8 @@ static void zz9000_board(const struct amt_probe_board *bd)
         amt_case("zz9000_rx_accept", AMT_ST_UNTESTABLE, "no frame was received");
         amt_case("zz9000_rx_irq", AMT_ST_UNTESTABLE, "no frame was received");
     } else {
-        ok = 1;
-        for (i = 0; i < 6; i++)
-            if (f[i] != zmac[i] || f[32 + i] != zmac[i])
-                ok = 0;
-        for (i = 0; i < 4; i++)
-            if (f[28 + i] != tpa[i] || f[38 + i] != spa[i])
-                ok = 0;
-        if (ok)
-            amt_case("zz9000_ext_arp", AMT_ST_PASS, 0);
-        else {
-            amt_case_open("zz9000_ext_arp", AMT_ST_FAIL);
-            json_obj("expect");
-            json_str("dst_and_tha", "02:00:5a:22:90:00");
-            json_str("spa_tpa", "10.0.2.2 -> 10.0.2.15");
-            json_obj_end();
-            json_obj("got");
-            json_int("len", len);
-            json_hex("dst0_3", (ULONG)f[0] << 24 | (ULONG)f[1] << 16 | (ULONG)f[2] << 8 | f[3]);
-            json_hex("spa", (ULONG)f[28] << 24 | (ULONG)f[29] << 16 | (ULONG)f[30] << 8 | f[31]);
-            json_hex("tpa", (ULONG)f[38] << 24 | (ULONG)f[39] << 16 | (ULONG)f[40] << 8 | f[41]);
-            json_obj_end();
-            json_str("why", "the ARP reply in the RX window (after the length/serial header) must be addressed to "
-                     "the MAC set in $84-$88 and carry sender 10.0.2.2 / target 10.0.2.15");
-            z_ctx();
-            amt_case_close();
-        }
+        /* arp_reply() already validated MACs, IPs, header, and length. */
+        amt_case("zz9000_ext_arp", AMT_ST_PASS, 0);
         amt_case("zz9000_rx_accept", AMT_ST_UNTESTABLE,
                  "legacy firmware has no empty/queue-count register; exact single-frame release cannot be measured");
         amt_case("zz9000_rx_window_advance", advanced ? AMT_ST_PASS : AMT_ST_UNTESTABLE,

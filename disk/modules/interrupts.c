@@ -529,11 +529,13 @@ static void window_test(void)
     json_obj_end();
     json_obj("got");
     json_int("passes_taken", got);
+    json_int("handler_runs", ir_win_n);
+    json_obj("timing");
     json_arr("turns_used");
     for (i = 0; i < WIN_PASSES; i++)
         json_int(NULL, left[i] ? WIN_TURNS + 1 - left[i] : 0);
     json_arr_end();
-    json_int("handler_runs", ir_win_n);
+    json_obj_end();
     json_obj_end();
     json_obj("in");
     json_str("loop", "MOVE.W #$0002,INTENA; MOVE.W (count),D0; CMP; BNE; SUBQ; BEQ; "
@@ -1010,7 +1012,9 @@ static void stop_tests(void)
         json_obj_end();
         json_obj("got");
         dump_log("log");
+        json_obj("timing");
         json_int("elapsed_cc", (long)(t1 - t0));
+        json_obj_end();
         json_obj_end();
         json_obj("in");
         json_str("insn", "STOP #$2000");
@@ -1341,7 +1345,10 @@ static void latency_cia(void)
         json_obj("got");
         json_int("samples", got);
         json_int("first_lost", lost_first);
+        json_bool("exceeded_max_cck", late);
+        json_obj("timing");
         json_int("max_cck", (long)(mx * 5));
+        json_obj_end();
         json_obj_end();
         json_str("why", got != n
                  ? "CIA-A timer A interrupts (level 2) were lost: not every underflow reached "
@@ -1423,7 +1430,10 @@ static void latency_coper(void)
         json_obj("got");
         json_int("samples", got);
         json_int("overflow", ir_lat_overflow);
+        json_bool("exceeded_max_cck", late);
+        json_obj("timing");
         json_int("max_cck", (long)mx);
+        json_obj_end();
         json_obj_end();
         json_obj("in");
         json_str("copper", "WAIT $8001,$FFFE; MOVE #$8010,INTREQ; END");
@@ -1450,16 +1460,22 @@ static void latency_coper(void)
 
 /* ------------------------------------------------------------ storm */
 /* CIA-B TA ($FFFF, continuous) + TB counting TA underflows: 32-bit E clock */
+static int eb_stuck;
+
 static ULONG eb_read(void)
 {
-    UWORD b1, a, b2;
-    for (;;) {
+    UWORD b1 = 0, a = 0, b2;
+    ULONG tries = 10000;
+    if (eb_stuck)
+        return 0;
+    while (tries--) {
         b1 = cia_timer(CIAB_BASE, C_TBLO, C_TBHI);
         a = cia_timer(CIAB_BASE, C_TALO, C_TAHI);
         b2 = cia_timer(CIAB_BASE, C_TBLO, C_TBHI);
         if (b1 == b2 && a < 0xfff0 && a > 0x0010)
-            break;
+            return ((ULONG)(0xffff - b1) << 16) | (ULONG)(0xffff - a);
     }
+    eb_stuck = 1;
     return ((ULONG)(0xffff - b1) << 16) | (ULONG)(0xffff - a);
 }
 
@@ -1471,7 +1487,7 @@ static int storm_clock_rec(const struct ir_clock *clock)
         json_str("clock", "nondecreasing coherent CIA-B E-clock samples");
         json_obj_end();
         json_obj("got");
-        json_str("clock", "went backwards");
+        json_str("clock", eb_stuck ? "CIA-B E-clock stuck or incoherent" : "went backwards");
         json_obj_end();
         json_str("why", "CIA-B TA counts E clocks continuously and TB counts TA underflows; "
                  "neither timer is reloaded during the storm. A backward coherent sample "
@@ -1612,6 +1628,7 @@ static void storm(void)
         need("storm_vertb", PORTS);
         return;
     }
+    eb_stuck = 0;
     frame_e = frame_period_e();
     lines2 = (frame_e * 20 + IR_FRAME_PERIODS * (amt_probe_result.pal ? 227 : 228)) /
         (IR_FRAME_PERIODS * (amt_probe_result.pal ? 454 : 455));
@@ -1639,10 +1656,20 @@ static void storm(void)
     o27 = amt_vec_set(27, ir_st3);
     CREG(R_INTENA) = 0x8000 | SOFT | PORTS;
     cia_wait_cc(1000);
+    eb_stuck = 0;
     ir_clock_init(&clock, eb_read());
+    if (eb_stuck)
+        clock.invalid = 1;
     cia_wr(CIAA_BASE, C_CRA, CR_START | CR_LOAD);
     for (;;) {
-        ULONG s0, te = eb_read();
+        ULONG s0, te;
+        if (clock.invalid)
+            break;
+        te = eb_read();
+        if (eb_stuck) {
+            clock.invalid = 1;
+            break;
+        }
         if (!ir_clock_sample(&clock, te) || clock.elapsed >= target)
             break;
         s0 = ir_st_soft;
@@ -1650,6 +1677,10 @@ static void storm(void)
         issued++;
         while (ir_st_soft == s0) {
             ULONG now = eb_read();
+            if (eb_stuck) {
+                clock.invalid = 1;
+                break;
+            }
             if (!ir_clock_sample(&clock, now))
                 break;
             if (now - te > 3000) {
@@ -1664,7 +1695,13 @@ static void storm(void)
         ir_kbd();                       /* a key event seen by ir_st2 */
     }
     cia_wr(CIAA_BASE, C_CRA, 0);
-    ir_clock_sample(&clock, eb_read());
+    if (!eb_stuck) {
+        ULONG end = eb_read();
+        if (eb_stuck)
+            clock.invalid = 1;
+        else
+            ir_clock_sample(&clock, end);
+    }
     ir_settle();
     CREG(R_INTENA) = SOFT | PORTS;
     cia_wr(CIAA_BASE, C_ICR, 0x7f);

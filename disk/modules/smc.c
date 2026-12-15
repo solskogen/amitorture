@@ -46,6 +46,7 @@ void smc_caar_set(ULONG v);
 /* smc_040.s (68040/68060) */
 void smc_cpusha_bc(void);
 void smc_cpusha_dc(void);
+void smc_cpusha_inv_dc(void);
 void smc_cinva_ic(void);
 void smc_cpushl_bc(void *a);
 void smc_cpushl_dc(void *a);
@@ -634,10 +635,14 @@ static ULONG fn_dma(ULONG it)
         smc_cacr_set(smc_cacr_get() | C_CD);   /* write-through: nothing lost */
     else if (fam == 4 && !mmu_on)
         smc_cinvl_dc(dst);                      /* line owned by this module */
-    else if (fam == 4)
-        smc_cpusha_dc();                        /* MMU on: no physical address for CINVL;
+    else if (fam == 4) {
+        if (is060)
+            smc_cpusha_inv_dc();                /* MMU on + 060: also drop clean lines if DPI=1 */
+        else
+            smc_cpusha_dc();                    /* MMU on: no physical address for CINVL;
                                                  * the dst line is clean (pushed before
                                                  * the blit), so a push-all is safe */
+    }
     mem = *(volatile ULONG *)(dst + 2);
     if (fam)
         set_cacr(cacr0);

@@ -29,7 +29,7 @@ extern const UBYTE cet_l_chip_read[], cet_l_chip_write_a2[], cet_l_chip_write_a0
     cet_l_lsl[], cet_l_mulu[], cet_l_dbra[], cet_l_move_pair[], cet_l_move_pair_dep[];
 /* cetiming_040.s */
 void cet_cacr_or(ULONG bits);
-void cet_cpusha(void);
+void cet_cpusha(ULONG is060);
 
 struct cet_blk {
     ULONG tgt, d1, d2, d3, d5;          /* inputs (tgt: chip word address) */
@@ -157,8 +157,8 @@ static void dma_setup(int dma)
         CUST(R_DDFSTOP) = 0x00d0;
         CUST(R_DIWSTRT) = 0x2c81;
         CUST(R_DIWSTOP) = 0x2cc1;
-        CUST(R_BPL1MOD) = 0;
-        CUST(R_BPL2MOD) = 0;
+        CUST(R_BPL1MOD) = (UWORD)-40;
+        CUST(R_BPL2MOD) = (UWORD)-40;
     }
 }
 
@@ -188,16 +188,17 @@ static UWORD vpos(void)
     return (UWORD)(amt_beam() >> 8);
 }
 
-/* frame top (a line below 20 reached from a later line), pointers reloaded,
- * then SYNC_LINE. Runs at SR=$2000 (watchdog live); bounded by the frame
- * counter. Returns 0 if the beam did not get there. */
+/* frame top (a line below 15 reached from a later line, before NTSC's line 20
+ * sprite control fetch), pointers reloaded, then SYNC_LINE. Runs at SR=$2000
+ * (watchdog live); bounded by the frame counter. Returns 0 if the beam did not
+ * get there. */
 static int beam_sync(int dma)
 {
     ULONG f0 = amt_frames_now();
-    while (vpos() < 20)
+    while (vpos() < 15)
         if (amt_frames_now() - f0 > 4)
             return 0;
-    while (vpos() >= 20)
+    while (vpos() >= 15)
         if (amt_frames_now() - f0 > 4)
             return 0;
     dma_pointers(dma);
@@ -328,7 +329,7 @@ void amt_run_cetiming(void)
     spr[3 + i] = 0;
     tgt = spr + 4 + i;
     if (AMT_CPU() >= AMT_CPU_68EC040)
-        cet_cpusha();
+        cet_cpusha((ULONG)(AMT_CPU() >= AMT_CPU_68EC060));
     else if (AMT_CPU() >= AMT_CPU_68EC020)
         cet_cacr_or(0x8);
 

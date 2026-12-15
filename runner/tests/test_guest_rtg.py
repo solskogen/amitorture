@@ -415,7 +415,7 @@ static struct vga_state cst, sst;
 static UBYTE vram[RTG_WORK], saved[RTG_WORK], *rtg_save = saved;
 static UBYTE sr[32], gr[64], cr[128], selectors[4], misc, xlo, ylo;
 static UBYTE p4_bank, gr31_pre, gr33_pre, cl_sr6, cl_misc, s3_sr8, s3_saved[0x50];
-static int cl_stage, cl_extensions, cl_engine, s3_stage, s3_engine, s3_engine_saved;
+static int cl_stage, cl_extensions, cl_engine, s3_stage, s3_engine, s3_engine_saved, s3_vga_irq;
 static UWORD s3_adv;
 static ULONG virge_adv, virge_cmd, pci[2], mm[0x9000/4];
 static volatile ULONG *virge_pci;

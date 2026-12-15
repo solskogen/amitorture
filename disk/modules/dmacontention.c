@@ -38,7 +38,9 @@ extern const UBYTE dc_code[], dc_code_end[];
 extern const ULONG dc_loop_off, dc_sample_off;
 /* dmacontention_040.s */
 void dc_cacr_or(ULONG bits);
-void dc_cpusha(void);
+void dc_cpusha(ULONG is060);
+ULONG dc_caches_off_040(ULONG is060);
+void dc_caches_restore_040(ULONG cacr0, ULONG is060);
 ULONG dc_cacr_get(void);
 void dc_cacr_set(ULONG v);
 
@@ -106,7 +108,7 @@ static const struct scen scens[] = {
 #define NSCEN (sizeof scens / sizeof scens[0])
 
 static UBYTE *P;
-static int fam;
+static int fam, is060;
 static volatile ULONG blt_started, blt_done, cop_n, dsk_n;
 static volatile ULONG aud_n[4];
 static volatile UWORD blt_stop;
@@ -126,7 +128,7 @@ static void cache_push(void)
     else if (fam == 3)
         dc_cacr_or(0x0808);
     else if (fam == 4)
-        dc_cpusha();
+        dc_cpusha((ULONG)is060);
 }
 
 static ULONG xs(ULONG x)
@@ -208,9 +210,11 @@ static void hook3(ULONG pend)
 {
     if (pend & 0x0010) {
         CUST(R_INTREQ) = 0x0010;
+        CUST(R_INTREQ) = 0x0010;
         cop_n++;
     }
     if (pend & 0x0040) {
+        CUST(R_INTREQ) = 0x0040;
         CUST(R_INTREQ) = 0x0040;
         blt_done++;
         if (!blt_stop && blt_started < blt_max)
@@ -221,7 +225,9 @@ static void hook3(ULONG pend)
 static void hook4(ULONG pend)
 {
     int i;
-    CUST(R_INTREQ) = (UWORD)(pend & 0x0780);
+    UWORD bits = (UWORD)(pend & 0x0780);
+    CUST(R_INTREQ) = bits;
+    CUST(R_INTREQ) = bits;
     for (i = 0; i < 4; i++)
         if (pend & (0x0080UL << i))
             aud_n[i]++;
@@ -230,6 +236,7 @@ static void hook4(ULONG pend)
 static void hook1(ULONG pend)
 {
     if (pend & 0x0002) {
+        CUST(R_INTREQ) = 0x0002;
         CUST(R_INTREQ) = 0x0002;
         dsk_n++;
     }
@@ -284,8 +291,8 @@ static void bpl_setup(int mode)
         CUST(0x1fc) = 0x0003;          /* FMODE: 4x bitplane fetch width */
         CUST(0x092) = 0x0038;
         CUST(0x094) = 0x00d0;
-        CUST(0x108) = 0;
-        CUST(0x10a) = 0;
+        CUST(0x108) = (UWORD)-40;
+        CUST(0x10a) = (UWORD)-40;
         CUST(0x100) = 0x0210;          /* lores, 8 planes (BPU3), COLOR */
     }
 }
@@ -585,7 +592,7 @@ static void run_scen(const struct scen *s)
     struct dsk_res dr;
     struct result r;
     UWORD dma = 0, inten = 0;
-    int dsk_on = 0, blit_hung = 0;
+    int dsk_on = 0, blit_hung = 0, cop_on = 0;
     ULONG *lb = (ULONG *)(P + O_LOOP);
     UWORD be = 0, bg = 0;
     ULONG crc_e = 0, crc_g = 0, cop_snap = 0, aud_snap[4] = { 0, 0, 0, 0 };
@@ -671,6 +678,7 @@ static void run_scen(const struct scen *s)
         CUST(0x088) = 0;               /* COPJMP1 */
         dma |= 0x0080;                 /* COPEN */
         fc0 = amt_frames_now();
+        cop_on = 1;
     }
     if (s->flags & F_AUD) {
         dma |= 0x000f;
@@ -693,21 +701,42 @@ static void run_scen(const struct scen *s)
                     sm.busy++;
         } else {
             /* wait for line $38 of a fresh frame, then sample VHPOSR */
-            ULONG f = amt_frames_now();
-            while (amt_frames_now() == f)
-                ;
-            while ((CUST(R_VHPOSR) >> 8) < 0x38)
-                ;
+            ULONG f = amt_frames_now(), b0 = amt_beam(), still = 0, changes = 0;
+            while (amt_frames_now() == f) {
+                ULONG b = amt_beam();
+                if (b != b0) {
+                    b0 = b;
+                    still = 0;
+                    if (++changes > 200000UL)
+                        break;
+                } else if (++still > 2000000UL)
+                    break;
+            }
+            f = amt_frames_now();
+            b0 = amt_beam();
+            still = 0;
+            while ((amt_beam() >> 8) < 0x38) {
+                ULONG b = amt_beam();
+                if (amt_frames_now() - f > 2)
+                    break;
+                if (b != b0) {
+                    b0 = b;
+                    still = 0;
+                } else if (++still > 2000000UL)
+                    break;
+            }
             sample_fn((UWORD *)(P + O_BIG), BIG_SIZE / 32, (volatile UWORD *)(0xdff000UL + R_VHPOSR));
             analyse_vh(&sm, BIG_SIZE / 2);
         }
     }
 
     /* caches off while the workload runs, so that it really uses the chip bus */
-    if (fam) {
+    if (fam >= 4) {
+        cacr0 = dc_caches_off_040((ULONG)is060);
+    } else if (fam) {
         cache_push();
         cacr0 = dc_cacr_get();
-        dc_cacr_set(fam >= 4 ? cacr0 & ~0x80008000UL : cacr0 & ~0x0101UL);
+        dc_cacr_set(cacr0 & ~0x0101UL);
     }
     f0 = amt_frames_now();
     t0 = amt_ticks();
@@ -722,9 +751,10 @@ static void run_scen(const struct scen *s)
     } while (amt_frames_now() - f0 < DC_FRAMES && reps < 100000);
     t1 = amt_ticks();
     f1 = amt_frames_now();
-    if (fam) {
-        dc_cacr_set(cacr0);
-        cache_push();
+    if (fam >= 4) {
+        dc_caches_restore_040(cacr0, (ULONG)is060);
+    } else if (fam) {
+        dc_cacr_set(cacr0 | (fam == 3 ? 0x0808UL : 0x0008UL));
     }
 
     {
@@ -732,7 +762,7 @@ static void run_scen(const struct scen *s)
         amt_set_sr(0x2700);
         if (s->flags & F_AUD)
             ta1 = dc_now2();
-        if (fc0)
+        if (cop_on)
             fc1 = amt_frames_now();
         cop_snap = cop_n;
         for (i = 0; i < 4; i++)
@@ -796,7 +826,7 @@ static void run_scen(const struct scen *s)
              * any HRM rule, so it is reported as timing.samples_busy with
              * timing.hrm_samples_busy_min, never as a fail */
         }
-        if (fc0) {
+        if (cop_on) {
             ULONG fr = fc1 - fc0;
             if (cop_snap + 1 < fr || cop_snap > fr + 1)
                 fail_once(&r, "copper list ending in MOVE INTREQ,#$8010 must raise exactly one COPER "
@@ -921,7 +951,7 @@ static void run_scen(const struct scen *s)
                     json_int("hrm_samples_busy_min", 1);
             }
         }
-        if (fc0) {
+        if (cop_on) {
             json_int("coper", (long)cop_snap);
             json_int("coper_frames", (long)(fc1 - fc0));
         }
@@ -958,6 +988,7 @@ void amt_run_dmacontention(void)
     case AMT_CPU_68EC030: case AMT_CPU_68030: fam = 3; break;
     default: fam = 4; break;
     }
+    is060 = AMT_CPU() >= AMT_CPU_68EC060;
     if (n > O_RES - O_CODE) {
         amt_case("setup", AMT_ST_FAIL, "dmacontention code does not fit its chip pool slot");
         return;

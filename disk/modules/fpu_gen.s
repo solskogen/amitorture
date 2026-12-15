@@ -19793,12 +19793,12 @@ gv_51:
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_51_8
-	dc.w	49,3
+	dc.w	49,515
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$40010000,$e0000000,$00000000
 	dc.l	$3fff0000,$c90fdaa2,$2168c235
-	dc.l	$00000208,$ffffffff
+	dc.l	$00000208,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_51_9
@@ -20103,12 +20103,12 @@ gv_53:
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_53_12
-	dc.w	51,515
+	dc.w	51,3
 	dc.l	$00000000
 	dc.l	$ffff0000,$00000000,$00000000
 	dc.l	$40010000,$e0000000,$00000000
 	dc.l	$bfff0000,$80000000,$00000000
-	dc.l	$08000000,$fffffdd7
+	dc.l	$08000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_53_13

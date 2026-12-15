@@ -1441,7 +1441,7 @@ for name in TRANS:
                  mask=M6888X, tol=TOL, note=f"within {TOL} ulp ({PREC_NAMES[prec]}) of the exact value")
     for v in TSPEC[name]:
         r = op_trans(name, v, RN, PX)
-        exact_res = r.v.k != "f" or v.k == "z" or (name.startswith("flog") and v.k == "f" and v.m == 1)
+        exact_res = r.v.k != "f" or not (r.exc & INEX2)
         emit_reg(name, lambda s, m, p, n=name: op_trans(n, s, m, p), v, None, RN, PX, mask=M6888X,
                  tol=0 if exact_res else TOL, note="special operand")
 group("trans_fsincos")

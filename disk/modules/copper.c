@@ -781,57 +781,66 @@ static void jump_tests(void)
     cmark(MK_A);
     cend();
     g = g2 = 0;
-    for (t = 0; t < 4; t++) {
-        UWORD lim = pal ? 0x130 : 0x100;
-        int valid;
-        mk_clear();
-        sync_line(0x40);
-        cop_start(OFF_L1);
-        wait_line(lim);
-        g = mk_get();
-        valid = hw_vline() >= lim;       /* still in the same frame */
-        wait_frame_wrap();
-        wait_line(0x10);
-        g2 = mk_get();
-        cop_idle();
-        unsync();
-        if (valid)
-            break;
+    {
+        int valid = 0;
+        for (t = 0; t < 4; t++) {
+            UWORD lim = pal ? 0x130 : 0x100;
+            mk_clear();
+            sync_line(0x40);
+            cop_start(OFF_L1);
+            wait_line(lim);
+            g = mk_get();
+            valid = hw_vline() >= lim;       /* still in the same frame */
+            wait_frame_wrap();
+            wait_line(0x10);
+            g2 = mk_get();
+            cop_idle();
+            unsync();
+            if (valid)
+                break;
+        }
+        if (!valid) {
+            amt_case("cop1lc_write_no_jump", AMT_ST_UNTESTABLE,
+                     "all four trials missed the pre-VBL observation window");
+            amt_case("vbl_restart_cop1lc", AMT_ST_UNTESTABLE,
+                     "all four trials missed the pre-VBL observation window");
+        } else {
+            ok = g == MK_A;
+            amt_case_open("cop1lc_write_no_jump", ok ? AMT_ST_PASS : AMT_ST_FAIL);
+            if (!ok) {
+                json_obj("expect");
+                json_hexn("markers_before_vbl", MK_A, 4);
+                json_obj_end();
+                json_obj("got");
+                json_hexn("markers_before_vbl", g, 4);
+                json_obj_end();
+                json_obj("in");
+                json_str("list1", "MOVE COP1LCH/L = list3; MOVE A; END");
+                json_str("list3", "MOVE C; SKIP $0031,$FFFF; MOVE D; END");
+                json_obj_end();
+                json_str("why", "writing COP1LC does not move the copper PC (only COPJMP1 or vertical "
+                         "blank does): A runs, list3 does not, until the frame ends (HRM 2)");
+            }
+            amt_case_close();
+            ok = g2 == (MK_A | MK_C | MK_D);
+            amt_case_open("vbl_restart_cop1lc", ok ? AMT_ST_PASS : AMT_ST_FAIL);
+            if (!ok) {
+                json_obj("expect");
+                json_hexn("markers_next_frame", MK_A | MK_C | MK_D, 4);
+                json_obj_end();
+                json_obj("got");
+                json_hexn("markers_next_frame", g2, 4);
+                json_obj_end();
+                json_obj("in");
+                json_str("list3", "MOVE C; SKIP $0031,$FFFF; MOVE D; END (D only if run before line 0 h $30)");
+                json_obj_end();
+                json_str("why", "at the start of vertical blank (line 0) the copper restarts at COP1LC, "
+                         "here the list3 the copper itself stored, so C and D are set early in line 0 "
+                         "(HRM 2: vertical blank restart)");
+            }
+            amt_case_close();
+        }
     }
-    ok = g == MK_A;
-    amt_case_open("cop1lc_write_no_jump", ok ? AMT_ST_PASS : AMT_ST_FAIL);
-    if (!ok) {
-        json_obj("expect");
-        json_hexn("markers_before_vbl", MK_A, 4);
-        json_obj_end();
-        json_obj("got");
-        json_hexn("markers_before_vbl", g, 4);
-        json_obj_end();
-        json_obj("in");
-        json_str("list1", "MOVE COP1LCH/L = list3; MOVE A; END");
-        json_str("list3", "MOVE C; SKIP $0031,$FFFF; MOVE D; END");
-        json_obj_end();
-        json_str("why", "writing COP1LC does not move the copper PC (only COPJMP1 or vertical "
-                 "blank does): A runs, list3 does not, until the frame ends (HRM 2)");
-    }
-    amt_case_close();
-    ok = g2 == (MK_A | MK_C | MK_D);
-    amt_case_open("vbl_restart_cop1lc", ok ? AMT_ST_PASS : AMT_ST_FAIL);
-    if (!ok) {
-        json_obj("expect");
-        json_hexn("markers_next_frame", MK_A | MK_C | MK_D, 4);
-        json_obj_end();
-        json_obj("got");
-        json_hexn("markers_next_frame", g2, 4);
-        json_obj_end();
-        json_obj("in");
-        json_str("list3", "MOVE C; SKIP $0031,$FFFF; MOVE D; END (D only if run before line 0 h $30)");
-        json_obj_end();
-        json_str("why", "at the start of vertical blank (line 0) the copper restarts at COP1LC, "
-                 "here the list3 the copper itself stored, so C and D are set early in line 0 "
-                 "(HRM 2: vertical blank restart)");
-    }
-    amt_case_close();
 
     /* loop with COPJMP2 until SKIP is true; the oracle list jumps to list2 */
     lst(OFF_L2);
@@ -1329,9 +1338,18 @@ static void colour_test(void)
 static ULONG cpu_reads(UWORD y0, UWORD y1)
 {
     volatile UWORD *p = (volatile UWORD *)(pool + OFF_DW + 16);
-    ULONG n = 0;
+    ULONG n = 0, budget = 1000000;
+    UWORD last, v;
+    int wraps = 0;
     wait_line(y0);
-    while (hw_vline() < y1) {
+    last = hw_vline();
+    while ((v = hw_vline()) < y1) {
+        wait_progress(v, last, &budget);
+        if (v < last && last - v > 100 && ++wraps > 3) {
+            amt_set_sr(0x2000);
+            amt_abort(AMT_ABORT_WATCHDOG);
+        }
+        last = v;
         (void)p[0]; (void)p[0]; (void)p[0]; (void)p[0];
         n += 4;
     }
@@ -1429,8 +1447,35 @@ void amt_run_copper(void)
     cop_off();
     amt_irq_hook[3] = 0;
     CU(COPCON) = 0;
+    /* Drain any in-flight blit before clearing BLTEN (clearing DMAEN/BLTEN
+     * mid-blit freezes BBUSY=1 on Agnus until DMA is re-enabled). */
+    if (blit_busy()) {
+        ULONG budget = 1000000;
+        UWORD last = hw_vline(), v;
+        int wraps = 0;
+        CU(DMACON) = DMAF_SET | DMAF_DMAEN | DMAF_BLTEN;
+        while (blit_busy()) {
+            v = hw_vline();
+            if (v != last) {
+                budget = 1000000;
+                if (v < last && last - v > 100 && ++wraps > 200)
+                    break;
+                last = v;
+            } else if (!--budget) {
+                break;
+            }
+        }
+        if (blit_busy()) {
+            amt_set_sr(0x2000);
+            amt_abort_fatal(code ? code : AMT_ABORT_WATCHDOG);
+        }
+    }
     CU(DMACON) = DMAF_BLTEN | DMAF_BLTPRI | DMAF_BPLEN | DMAF_SPREN;
     CU(CLXCON) = 0;
+    if (amt_probe_result.ecs_denise || aga)
+        CU(BPLCON3) = 0x0c00;
+    CU(BPLCON1) = 0;
+    CU(BPLCON2) = 0x0024;
     CU(BPLCON0) = 0x0200;
     CU(ADKCON) = 0x00ff;
     CU(ADKCON) = (UWORD)(0x8000 | (adk & 0x00ff));

@@ -35,7 +35,7 @@ void amt_run_rt(void)
         ;
     f1 = amt_frames_now();
     t1 = amt_ticks();
-    if (f1 - f0 >= 3 && t1 > t0)
+    if (f1 - f0 >= 3 && (LONG)(t1 - t0) > 0)
         amt_case("vbl_clock", AMT_ST_PASS, 0);
     else {
         amt_case_open("vbl_clock", AMT_ST_FAIL);

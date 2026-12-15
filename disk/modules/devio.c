@@ -292,17 +292,19 @@ static long rq_do(struct rq *r, UWORD cmd, ULONG off, ULONG len, APTR data)
  * carry the same name, e.g. A4000 IDE and A4091 both "scsi.device") */
 static void dev_open_node(struct Device *dev, ULONG unit, struct IORequest *io)
 {
-    register struct Device *a6 __asm("a6") = dev;
-    register struct IORequest *a1 __asm("a1") = io;
-    register ULONG d0 __asm("d0") = unit;
-    register ULONG d1 __asm("d1") = 0;
     io->io_Device = dev;
     io->io_Error = 0;
     Forbid();
-    __asm__ volatile ("jsr -6(a6)"
-                      : "+r"(d0), "+r"(d1), "+r"(a1)
-                      : "r"(a6)
-                      : "a0", "cc", "memory");
+    {
+        register struct Device *a6 __asm("a6") = dev;
+        register struct IORequest *a1 __asm("a1") = io;
+        register ULONG d0 __asm("d0") = unit;
+        register ULONG d1 __asm("d1") = 0;
+        __asm__ volatile ("jsr -6(a6)"
+                          : "+r"(d0), "+r"(d1), "+r"(a1)
+                          : "r"(a6)
+                          : "a0", "cc", "memory");
+    }
     Permit();
     if (io->io_Error)
         io->io_Device = 0;
@@ -618,24 +620,28 @@ static void unit_geometry(struct unit *u)
         }
     } else {
         /* READ CAPACITY (10): last LBA and block length (SCSI-2 9.2.7) */
-        UBYTE *d = expbuf;
-        memset(cdb, 0, sizeof cdb);
-        cdb[0] = 0x25;
-        memset(&sc, 0, sizeof sc);
-        memset(d, 0, 8);
-        sc.scsi_Data = (UWORD *)d;
-        sc.scsi_Length = 8;
-        sc.scsi_Command = cdb;
-        sc.scsi_CmdLength = 10;
-        sc.scsi_Flags = SCSIF_READ;
-        e = rq_do(&rq[0], HD_SCSICMD, 0, sizeof sc, &sc);
-        if (e < -99)
-            return;
-        if (e == 0 && sc.scsi_Status == 0 && sc.scsi_Actual >= 8) {
-            ULONG last = ((ULONG)d[0] << 24) | ((ULONG)d[1] << 16) | ((ULONG)d[2] << 8) | d[3];
-            ULONG bl = ((ULONG)d[4] << 24) | ((ULONG)d[5] << 16) | ((ULONG)d[6] << 8) | d[7];
-            if (bl == BS)
-                u->rc_total = last + 1;
+        UBYTE *d = AllocMem(16, MEMF_CHIP | MEMF_PUBLIC | MEMF_CLEAR);
+        if (d) {
+            memset(cdb, 0, sizeof cdb);
+            cdb[0] = 0x25;
+            memset(&sc, 0, sizeof sc);
+            sc.scsi_Data = (UWORD *)d;
+            sc.scsi_Length = 8;
+            sc.scsi_Command = cdb;
+            sc.scsi_CmdLength = 10;
+            sc.scsi_Flags = SCSIF_READ;
+            e = rq_do(&rq[0], HD_SCSICMD, 0, sizeof sc, &sc);
+            if (e != -101) {
+                if (e == 0 && sc.scsi_Status == 0 && sc.scsi_Actual >= 8) {
+                    ULONG last = ((ULONG)d[0] << 24) | ((ULONG)d[1] << 16) | ((ULONG)d[2] << 8) | d[3];
+                    ULONG bl = ((ULONG)d[4] << 24) | ((ULONG)d[5] << 16) | ((ULONG)d[6] << 8) | d[7];
+                    if (bl == BS)
+                        u->rc_total = last + 1;
+                }
+                FreeMem(d, 16);
+            }
+            if (e < -99)
+                return;
         }
     }
     if (u->rc_total) {

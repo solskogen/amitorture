@@ -496,13 +496,14 @@ typedef uint32_t ULONG;
 #define UL(o) ((volatile ULONG *)(uintptr_t)(o))
 #define R_INTREQ 0
 #define R_INTENA 1
+#define R_INTREQR 2
 #define AMT_ST_FAIL 1
 #define AMT_ABORT_USER 3
 #define CREG(r) custom[r]
-static UWORD custom[2];
+static UWORD custom[3];
 static void (*amt_irq_hook[7])(ULONG);
 static ULONG clock_now, u_irq, u_spur, u_t0, u_t1, u_bad_status;
-static UBYTE u_seq[8], u_expected_status, irq_status = 0x90;
+static UBYTE u_seq[8], u_expected_status, u_last_status, irq_status = 0x90;
 static int drop_at = -1, u_dirty, cleanup_mode, broken_stop, active, fatal_calls, allocations = 1;
 static ULONG enables = 1, inten = 1, writes, failures;
 static jmp_buf abort_env;

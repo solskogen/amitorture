@@ -9,7 +9,7 @@ static UBYTE s3_saved[0x50];   /* CR30-CR6F as found (index - 0x30) */
 static volatile ULONG *virge_pci;   /* ViRGE PCI config space, 0 if none */
 static ULONG virge_cmd;
 static UBYTE s3_misc, s3_sr8;
-static int s3_stage, s3_engine, s3_engine_saved;
+static int s3_stage, s3_engine, s3_engine_saved, s3_vga_irq;
 static UWORD s3_adv, trio_regs[10], trio_mf[7];
 static UWORD trio_subsys;
 static ULONG virge_regs[8], virge_cmdset;
@@ -445,6 +445,7 @@ static void s3_enable_engine(int virge)
 static void s3_irq_mode(int virge, int vga)
 {
     if (vga) {
+        s3_vga_irq = 1;
         if (virge) {
             virge_mmio()[0x850c / 4] = virge_adv & ~1;
             CR_W(0x66, s3_saved[0x36] & ~1);
@@ -453,6 +454,7 @@ static void s3_irq_mode(int virge, int vga)
     } else {
         s3_enable_engine(virge);
         if (virge) virge_mmio()[0x850c / 4] = virge_adv;
+        s3_vga_irq = 0;
     }
 }
 
@@ -741,6 +743,8 @@ static void s3_restore(void)
             CR_W(virge ? 0x53 : 0x40, s3_saved[virge ? 0x23 : 0x10]);
         goto locks;
     }
+    if (s3_vga_irq)
+        s3_irq_mode(virge, 0);
     if (s3_engine) {
         int idle = virge ? virge_idle(virge_mmio()) : s3_idle();
         if (!idle) {
@@ -815,7 +819,7 @@ locks:
 void rtg_s3(void)
 {
     int code, cleanup;
-    s3_stage = s3_engine = s3_engine_saved = 0;
+    s3_stage = s3_engine = s3_engine_saved = s3_vga_irq = 0;
     virge_pci = 0;
     code = amt_try(s3_run);
     cleanup = amt_try(s3_restore);

@@ -106,9 +106,16 @@ ir_common:
 	bne.s	.real
 	addq.l	#1,_ir_phantom		; nothing pending for this level
 	bra	.exit
-.real:	move.l	_ir_logp,a1
+.real:	move.w	sr,d0
+	ori.w	#$0700,sr
+	move.l	_ir_logp,a1
 	cmp.l	#ir_log_end,a1
-	bhs.s	.nolog1
+	bhs.w	.nolog1_sr
+	lea	32(a1),a0
+	move.l	a0,_ir_logp
+	addq.w	#1,_ir_seq
+	move.w	_ir_seq,22(a1)
+	move.w	d0,sr
 	move.w	d1,(a1)+
 	move.w	d2,(a1)+
 	move.w	26(sp),(a1)+
@@ -129,13 +136,12 @@ ir_common:
 .n2:	cmp.w	#6,d1
 	bne.s	.n6
 	move.b	CIAB_ICR,1(a1)
-.n6:	addq.l	#2,a1
-	addq.w	#1,_ir_seq
-	move.w	_ir_seq,(a1)+
+.n6:	addq.l	#4,a1
 	clr.l	(a1)+
 	clr.l	(a1)+
-	move.l	a1,_ir_logp
 	bra.s	.trig
+.nolog1_sr:
+	move.w	d0,sr
 .nolog1:
 	; log full: a source that will not clear (runaway). Disable its
 	; INTENA bits (never VERTB) so every case ends in bounded time.
@@ -176,17 +182,24 @@ ir_common:
 .clr:	move.w	d0,INTREQ
 	move.w	d0,INTREQ
 	tst.w	INTREQR
+	move.w	sr,d2
+	ori.w	#$0700,sr
 	move.l	_ir_logp,a1
 	cmp.l	#ir_log_end,a1
-	bhs.s	.exit
+	bhs.s	.exit_sr
+	lea	32(a1),a0
+	move.l	a0,_ir_logp
+	move.w	d2,sr
 	move.w	d1,d0
 	or.w	#$80,d0
 	move.w	d0,(a1)+
-	move.w	sr,(a1)+
+	move.w	d2,(a1)+
 	moveq	#6,d0
 .z:	clr.l	(a1)+
 	dbf	d0,.z
-	move.l	a1,_ir_logp
+	bra.s	.exit
+.exit_sr:
+	move.w	d2,sr
 .exit:	move.w	(sp)+,d0
 	cmp.w	#3,d1
 	bne.s	.rte
@@ -390,6 +403,8 @@ _ir_lat2:
 .full:	move.w	#1,_ir_lat_overflow
 	move.w	#$0008,INTENA
 	move.w	#$0008,INTREQ
+	move.w	#$0008,INTREQ
+	tst.w	INTREQR
 	move.l	(sp)+,a0
 	rte
 

@@ -79,7 +79,9 @@ static ULONG now_calc(void)
     ULONG f1, f2, v, h;
     UWORD rq;
     ULONG lines = amt_probe_result.pal ? 313 : 263;
+    ULONG ftries = 1024;
     do {
+        ULONG btries = 4096;
         f1 = amt_frames_now();
         UWORD p1, hv, p2;
         rq = CREG(R_INTREQR);
@@ -89,11 +91,11 @@ static ULONG now_calc(void)
             p1 = CREG(R_VPOSR);
             hv = CREG(R_VHPOSR);
             p2 = CREG(R_VPOSR);
-        } while ((p1 ^ p2) & 7);
+        } while (((p1 ^ p2) & 7) && --btries);
         v = ((ULONG)(p1 & 7) << 8) | (hv >> 8);
         h = hv & 0xff;
         f2 = amt_frames_now();
-    } while (f1 != f2);
+    } while (f1 != f2 && --ftries);
     if ((rq & INT_VERTB) && v < lines / 2)
         f1++;
     return (f1 * lines + v) * 227UL + h;

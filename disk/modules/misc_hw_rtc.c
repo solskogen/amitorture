@@ -297,14 +297,16 @@ static void write_time(const struct rt *t)
 /* wait for the seconds digit to change; 1 on success */
 static int wait_edge(ULONG timeout_ms)
 {
-    ULONG t0 = amt_ticks(), lim = mh_cck_ms(timeout_ms);
+    ULONG t0 = amt_ticks(), lim = mh_cck_ms(timeout_ms), tries = 10000;
     UBYTE a, b, s0;
     if (chip == CHIP_RIC && (ric_md & 3))
         ric_bank(0);
     do {
         a = rr(0);
         b = rr(0);
-    } while (a != b);
+    } while (a != b && --tries);
+    if (a != b)
+        return 0;
     s0 = a;
     while (amt_ticks() - t0 < lim) {
         a = rr(0);
@@ -324,10 +326,12 @@ static char *fmt2(char *d, UBYTE v)
     return d;
 }
 
-static char tbuf[48];
+static char tbuf[4][48];
+static int tidx;
 static const char *fmt_time(const struct rt *t)
 {
-    char *d = tbuf;
+    char *buf = tbuf[tidx++ & 3];
+    char *d = buf;
     *d++ = 'y'; d = fmt2(d, t->y);
     d = mh_cpy(d, "-"); d = fmt2(d, t->mo);
     d = mh_cpy(d, "-"); d = fmt2(d, t->d);
@@ -339,7 +343,7 @@ static const char *fmt_time(const struct rt *t)
         d = mh_cpy(d, " leap"); *d++ = (char)('0' + (t->leap & 3));
     }
     *d = 0;
-    return tbuf;
+    return buf;
 }
 
 static void json_digits(const char *k, const UBYTE *g)

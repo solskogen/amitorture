@@ -435,11 +435,14 @@ static int hscan_frames(UWORD *hmax, UWORD *hmin, ULONG *blocks, ULONG *nlines,
         pv = v;
         if (done >= want && nb >= TM_HS_MIN_BLOCKS)
             break;
-        if (e0 - ec_read() > TM_FRAMES_E(150)) {
-            tm_why = 1;                 /* 3 s: beam far slower than the CIA */
-            tm_why_e = e0 - ec_read();
-            tm_why_still = still * TM_HS_SAMPLES;
-            break;
+        {
+            ULONG e = ec_read();
+            if ((LONG)(e0 - e) > 0 && e0 - e > TM_FRAMES_E(150)) {
+                tm_why = 1;                 /* 3 s: beam far slower than the CIA */
+                tm_why_e = e0 - e;
+                tm_why_still = still * TM_HS_SAMPLES;
+                break;
+            }
         }
     }
     *hmax = mx;
@@ -687,7 +690,7 @@ static void eclock_tests(void)
             polls = 0;
         }
         sec = e0 - ec_read();
-        if (sec >= (ULONG)tm_hz)
+        if ((LONG)sec > 0 && sec >= (ULONG)tm_hz)
             break;
         if ((long)vbl > 3 * want || ++polls > TM_STUCK_POLLS) {
             stuck = 2;

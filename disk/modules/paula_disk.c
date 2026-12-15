@@ -755,21 +755,26 @@ static void first_read_cases(const struct tres *t0)
     amt_case_close();
 
     /* DSKBYTR during a read DMA */
-    ok = (r->bytr_or & 0x8000) && (r->bytr_or & 0x4000) && !(r->bytr_or & 0x2000);
-    amt_case_open("dskbytr_read", ok ? AMT_ST_PASS : AMT_ST_FAIL);
-    if (!ok) {
-        json_obj("expect");
-        json_int("dskbyt_seen", 1);
-        json_int("dmaon_seen", 1);
-        json_int("diskwrite_seen", 0);
-        json_obj_end();
-        json_obj("got");
-        json_hexn("dskbytr_or", r->bytr_or, 4);
-        json_obj_end();
-        json_str("why", "HRM ch.8 DSKBYTR: while a read DMA runs, DSKBYT (bit 15) is set for "
-                 "every byte assembled, DMAON (bit 14) is 1, DISKWRITE (bit 13) is 0");
+    if (amt_par.floppy == AMT_FLOPPY_TURBO) {
+        amt_case("dskbytr_read", AMT_ST_SKIP,
+                 "turbo floppy mode completes DMA immediately before DSKBYTR can be polled");
+    } else {
+        ok = (r->bytr_or & 0x8000) && (r->bytr_or & 0x4000) && !(r->bytr_or & 0x2000);
+        amt_case_open("dskbytr_read", ok ? AMT_ST_PASS : AMT_ST_FAIL);
+        if (!ok) {
+            json_obj("expect");
+            json_int("dskbyt_seen", 1);
+            json_int("dmaon_seen", 1);
+            json_int("diskwrite_seen", 0);
+            json_obj_end();
+            json_obj("got");
+            json_hexn("dskbytr_or", r->bytr_or, 4);
+            json_obj_end();
+            json_str("why", "HRM ch.8 DSKBYTR: while a read DMA runs, DSKBYT (bit 15) is set for "
+                     "every byte assembled, DMAON (bit 14) is 1, DISKWRITE (bit 13) is 0");
+        }
+        amt_case_close();
     }
-    amt_case_close();
     (void)t0;
 }
 
@@ -952,10 +957,18 @@ static void df0_read_tests(void)
         amt_case("df0_payload_header", AMT_ST_PASS, 0);
     else {
         amt_case_open("df0_payload_header", AMT_ST_FAIL);
+        json_obj("expect");
+        json_int("have_sector2", 1);
+        if (hdr_diff >= 0)
+            json_hexn("byte", hdr[hdr_diff], 2);
+        else
+            json_int("first_diff_offset", -1);
+        json_obj_end();
         json_obj("got");
+        json_int("have_sector2", (have & 4) ? 1 : 0);
         json_int("first_diff_offset", hdr_diff);
         if (hdr_diff >= 0) {
-            json_hexn("raw", ((const UBYTE *)secdata[2])[hdr_diff], 2);
+            json_hexn("raw", ((const UBYTE *)secdata2)[hdr_diff], 2);
             json_hexn("trackdisk", hdr[hdr_diff], 2);
         }
         json_obj_end();
@@ -1297,19 +1310,24 @@ static void df1_tests(ULONG id1)
                  "fetched: words*32 us after the start");
     }
     amt_case_close();
-    ok = (r.bytr_or & 0x2000) != 0;
-    amt_case_open("dskbytr_write", ok ? AMT_ST_PASS : AMT_ST_FAIL);
-    if (!ok) {
-        json_obj("expect");
-        json_int("diskwrite_seen", 1);
-        json_obj_end();
-        json_obj("got");
-        json_hexn("dskbytr_or", r.bytr_or, 4);
-        json_obj_end();
-        json_str("why", "HRM ch.8 DSKBYTR bit 13 DISKWRITE mirrors DSKLEN bit 14 (write) during a "
-                 "write DMA");
+    if (speed == AMT_FLOPPY_TURBO) {
+        amt_case("dskbytr_write", AMT_ST_SKIP,
+                 "turbo floppy mode completes DMA immediately before DSKBYTR can be polled");
+    } else {
+        ok = (r.bytr_or & 0x2000) != 0;
+        amt_case_open("dskbytr_write", ok ? AMT_ST_PASS : AMT_ST_FAIL);
+        if (!ok) {
+            json_obj("expect");
+            json_int("diskwrite_seen", 1);
+            json_obj_end();
+            json_obj("got");
+            json_hexn("dskbytr_or", r.bytr_or, 4);
+            json_obj_end();
+            json_str("why", "HRM ch.8 DSKBYTR bit 13 DISKWRITE mirrors DSKLEN bit 14 (write) during a "
+                     "write DMA");
+        }
+        amt_case_close();
     }
-    amt_case_close();
 
     /* read back */
     read_track(WR_TRACK, &tr, &r);
