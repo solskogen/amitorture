@@ -202,9 +202,9 @@ def module_variants(entry, mod, whys=()):
             return
         n = copy.deepcopy(entry)
         n["options"].update(changes)
-        n["id"] = f"{entry['id']}~{axis}={label}"
-        n["title"] = f"{entry['title']} [narrowing: {axis}={label}]"
-        n["narrow"] = {"axis": axis, "label": label, "changes": changes, "of": entry["id"]}
+        n["id"] = f"{entry['id']}~{mod}~{axis}={label}"
+        n["title"] = f"{entry['title']} [narrowing {mod}: {axis}={label}]"
+        n["narrow"] = {"axis": axis, "label": label, "changes": changes, "of": entry["id"], "mod": mod}
         n["twin_of"], n["twin_kind"] = None, None
         n["jit"] = int(n["options"].get("cachesize", "0") or 0) > 0
         out.append((axis, label, n))
@@ -318,22 +318,28 @@ def run(groups, launch, entry_of, module_id, budget_s, reruns=3, binaries=(), lo
              "base_runs": [], "variants": [], "tasks": [],
              "ref_entry": entry_of(g["ref_entry"]) if mismatch and g.get("ref_entry") else None,
              "mismatch": mismatch}
-        special = module_variants(entry, g["mod"], g.get("whys"))
+        mod = g["mod"]
+        special = module_variants(entry, mod, g.get("whys"))
         sp_axes = [a for a, _, _ in special]
+        sp_keys = {(a, lb) for a, lb, _ in special}
         nb = []
         for axis, label, ne in matrix.neighbours(entry):
             if is_noop(entry, ne):
                 res.setdefault("skipped_noop", []).append(f"{axis}={label} (same CPU core table: no effect)")
                 continue
+            if (axis, label) in sp_keys:
+                continue
+            ne = dict(ne, id=f"{entry['id']}~{mod}~{axis}={label}",
+                      narrow=dict(ne.get("narrow") or {}, mod=mod))
             nb.append((axis, label, ne))
-        nb = special + [t for t in nb if t[2]["id"] not in {x[2]["id"] for x in special}]
+        nb = special + nb
         variants = [("variant", axis, label, ne, None) for axis, label, ne in nb]
-        variants += [("variant", "binary", b.get("label"), dict(entry, id=f"{entry['id']}~binary={b.get('label')}",
-                                                                 narrow={"changes": {"binary": b.get("path")}}),
+        variants += [("variant", "binary", b.get("label"), dict(entry, id=f"{entry['id']}~{mod}~binary={b.get('label')}",
+                                                                 narrow={"changes": {"binary": b.get("path")}, "mod": mod}),
                       b.get("path")) for b in binaries]
         variants.sort(key=lambda t: (-1, sp_axes.index(t[1])) if t[1] in sp_axes else
                       (0, _priority(t[1], set(g["cases"].values()), entry)))
-        reruns_t = [("rerun", "rerun", str(i + 1), dict(entry, id=f"{entry['id']}~rerun={i + 1}"), None)
+        reruns_t = [("rerun", "rerun", str(i + 1), dict(entry, id=f"{entry['id']}~{mod}~rerun={i + 1}"), None)
                     for i in range(1, reruns)]
         # interleave: variant, variant, rerun, variant, variant, rerun, ...
         tasks = []
@@ -343,7 +349,7 @@ def run(groups, launch, entry_of, module_id, budget_s, reruns=3, binaries=(), lo
                     tasks.append(variants.pop(0))
             if reruns_t:
                 tasks.append(reruns_t.pop(0))
-        w["first"] = ("rerun", "rerun", "1", dict(entry, id=f"{entry['id']}~rerun=1"), None) if reruns > 0 else None
+        w["first"] = ("rerun", "rerun", "1", dict(entry, id=f"{entry['id']}~{mod}~rerun=1"), None) if reruns > 0 else None
         w["tasks"] = tasks
         work.append(w)
 
@@ -388,7 +394,8 @@ def run(groups, launch, entry_of, module_id, budget_s, reruns=3, binaries=(), lo
         if not ok:
             return
         if kind == "rerun":
-            w["base_runs"].append(fp)
+            with lock:
+                w["base_runs"].append(fp)
             return
         v = {"axis": axis, "label": label, "changes": (e.get("narrow") or {}).get("changes", {}), "fp": fp}
         if w["mismatch"] and axis not in ENGINE_AXES:
@@ -396,11 +403,13 @@ def run(groups, launch, entry_of, module_id, budget_s, reruns=3, binaries=(), lo
             if re_ is None:
                 v["ref_run"] = None
             else:
-                re2 = dict(re_, options=dict(re_["options"], **v["changes"]), id=f"{re_['id']}~{axis}={label}")
+                re2 = dict(re_, options=dict(re_["options"], **v["changes"]),
+                           id=f"{re_['id']}~{w['g']['mod']}~{axis}={label}")
                 hit = reuse(re2, None)
                 rfp, rok = hit if hit is not None else go(w, re2, f"{axis}(reference)", label)
                 v["ref_run"] = rfp if rok else None
-        w["variants"].append(v)
+        with lock:
+            w["variants"].append(v)
 
     def run_batch(pairs):
         if jobs <= 1 or len(pairs) <= 1:

@@ -1,19 +1,13 @@
 """Results: REPORT.md (start here), summary.json, failures.jsonl, environment.json.
 
-Kept as small steps so later milestones can slot in:
+Kept as small steps:
   collect_failures()  every failed case / infra problem, with full context
-  group_problems()    the same failure across entries -> one problem, with a
-                      pattern hint (JIT-only, CPU-only, ...); this is the
-                      start of narrowing
-  repro()             what is needed to reproduce one problem (repro packs
-                      will be built from this)
   render_markdown()   the report for an AI reader
 """
 from __future__ import annotations
 
 import json
 import os
-import shlex
 
 from . import bench
 from . import records as recmod
@@ -247,66 +241,6 @@ def _key(it):
     return (it["kind"],)
 
 
-def pattern_hint(failing, results):
-    """Says what the failing entries have in common, e.g. JIT-only."""
-    ran = [r for r in results if r["status"] != "skip"]
-    fail_ids = {f["entry"] for f in failing}
-    fails = [r for r in ran if r["id"] in fail_ids]
-    passes = [r for r in ran if r["id"] not in fail_ids]
-    if not passes:
-        return "fails on every entry that ran"
-    hints = []
-    twins = {r["id"]: r for r in ran}
-    jit_only = all(r.get("jit") for r in fails) and all(
-        (r.get("twin_of") in twins and twins[r["twin_of"]]["id"] not in fail_ids) for r in fails)
-    if jit_only:
-        hints.append("JIT only: every failing entry is a JIT twin whose non-JIT entry passes")
-    elif all(not r.get("jit") for r in fails) and all(
-            (r["id"] + "-jit") in twins and (r["id"] + "-jit") not in fail_ids for r in fails):
-        hints.append("interpreter only: every failing entry has a JIT twin that passes")
-    for k in ("cpu", "chipset", "fpu"):
-        vals = {r["machine"].get(k) for r in fails}
-        others = {r["machine"].get(k) for r in passes}
-        if len(vals) == 1 and not (vals & others):
-            hints.append(f"only {k}={vals.pop()}")
-    roms = {(r.get("rom") or {}).get("name") for r in fails}
-    if len(roms) == 1 and not (roms & {(r.get("rom") or {}).get("name") for r in passes}):
-        hints.append(f"only with ROM {roms.pop()}")
-    return "; ".join(hints) or "no single common factor"
-
-
-def group_problems(items, results):
-    groups = {}
-    for it in items:
-        groups.setdefault(_key(it), []).append(it)
-    problems = []
-    for n, (k, its) in enumerate(sorted(groups.items(), key=lambda kv: (-len(kv[1]), str(kv[0])))):
-        entries = sorted({i["entry"] for i in its})
-        title = {
-            "case_fail": lambda: f"case {k[1]}/{k[2]} fails",
-            "probe_mismatch": lambda: f"probe sees {k[1]}={k[2]} where the config asked otherwise",
-        }.get(k[0], lambda: f"{k[0]}")()
-        low = all(i.get("confidence") == "low" for i in its)
-        problems.append({"id": f"P{n + 1:02d}", "title": title, "kind": k[0], "key": list(k), "entries": entries,
-                         "severity": "low" if low else "normal",
-                         "passes_on": sorted({r["id"] for r in results if r["status"] not in ("skip",)} - set(entries)),
-                         "pattern": pattern_hint(its, results), "failures": [i["id"] for i in its],
-                         "repro": repro(its[0], results)})
-    return problems
-
-
-def repro(item, results):
-    """How to re-run the smallest thing that shows this problem."""
-    r = next((x for x in results if x["id"] == item["entry"]), None)
-    if r is None or "command" not in r:
-        return None
-    cmd = r["command"]
-    env = " ".join(f"{k}={shlex.quote(v)}" for k, v in cmd["env"].items())
-    return {"entry": r["id"], "config": (r.get("config") or {}).get("file"),
-            "shell": f"{env} {' '.join(shlex.quote(a) for a in cmd['argv'])}",
-            "amitorture": f"python3 -m amitorture run --config {r['id']} ..."}
-
-
 # ---------------------------------------------------------------------------
 # outputs
 
@@ -315,18 +249,6 @@ def _jsonable(r):
     if isinstance(out.get("disks"), list):
         out["disks"] = [{k: v for k, v in d.items() if not k.startswith("_")} for d in out["disks"]]
     return out
-
-
-def entry_counts(r):
-    m = r.get("_merged")
-    c = {"pass": 0, "fail": 0, "skip": 0, "untestable": 0}
-    if m is None:
-        return c
-    for rec in m.by_type("case"):
-        st = rec.get("st")
-        if st in c:
-            c[st] += 1
-    return c
 
 
 def _interrupted_prefix(environment):
@@ -349,20 +271,24 @@ def verdict(results, isolation_ok, problems=()):
     adjusted = [r for r in ran if r.get("adjusted")]
     tail = f", {len(adjusted)} config(s) adjusted by the emulator" if adjusted else ""
     if bad:
+        if not problems:
+            return f"PROBLEMS ({len(bad)} of {len(ran)} entries had known/xfail failures, 0 new problem(s){tail})"
         return f"PROBLEMS ({len(bad)} of {len(ran)} entries not passing, {len(problems)} problem(s){tail})"
     if problems:
         return f"PROBLEMS ({len(problems)} problem(s), all entries passed their cases{tail})"
     return "PASS" + (f" ({tail[2:]})" if tail else "")
 
 
-def _minimal_analysis(results, binary=None):
+def _minimal_analysis(results, binary=None, source="run"):
     """For `import` (no Context, no narrowing): fingerprints, failures, problems."""
     from . import analysis as an
     from . import cases as casemod
     from . import problems as pm
     from . import xfail as xfailmod
     fps = {r["id"]: casemod.extract(r) for r in results}
-    registry = xfailmod.load()
+    # Amiberry's xfail.json does not apply to imported real-hardware/FPGA captures.
+    registry = {} if source == "import" or (results and all(r.get("machine_from_probe") or r.get("id") == "imported"
+                                                            for r in results)) else xfailmod.load()
     items, infos = an.failure_items(results, fps, registry)
     xf, fixed = xfailmod.classify(registry, fps, results)
     probs = pm.group(items, results, None)
@@ -515,7 +441,7 @@ def write_all(outdir, environment, results, source="run", analysis=None, bench_b
     for r in results:
         integrate_host_verdicts(r)
     an = analysis if analysis is not None else _minimal_analysis(
-        results, (environment.get("amiberry") or {}).get("path"))
+        results, (environment.get("amiberry") or {}).get("path"), source=source)
     items, problems, fps = an["items"], an["problems"], an["fps"]
     iso = environment.get("isolation", {"ok": True, "changes": []})
     for p in problems:

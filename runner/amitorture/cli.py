@@ -38,11 +38,13 @@ END_HELP = ("what the disk does after its last module (default halt: the machine
             "screen; the runner stops the emulator itself). reboot = ColdReboot; return = back to the "
             "Kickstart boot code")
 PARAM_HELP = ("an extra run parameter baked into the disks (repeatable): "
-              "flags=unsafe,noserial,nombox,net,noscreen,intcompat,fpucompat,fastcpu "
+              "flags=unsafe,noserial,nombox,net,noscreen,intcompat,fpucompat,modpace,fastcpu,host "
               "(comma-separated; intcompat=32, fpucompat=64 follow configured instruction policies, "
               "strict options clear stale compatibility flags; JIT uses both compatibility policies; "
-              "fastcpu=256 follows cpu_speed: set unless it is real), "
-              "baud=N (serial rate, default 115200), modules=MASK (bit n = module id n, "
+              "modpace=128 requests per-module warp; fastcpu=256 follows cpu_speed: set unless it is real; "
+              "host=512 marks a host-timed runner launch), "
+              "baud=N (serial rate, default 115200), floppy=100|800|turbo (drive speed told to modules), "
+              "modules=MASK (bit n = module id n, "
               "docs/CONTRACT.md section 10; e.g. modules=0x1000 runs only display)")
 REPRO_HELP = ("do not write repro packs. A repro pack is repro/<problem>/ in the results: a one-module disk with "
               "the case's parameters, the minimal Amiberry config, run.sh and gdb command files, so "
@@ -497,10 +499,10 @@ def _common(p, kick_required=True, param_defaults=True):
                                                             "else $AMT_KICKSTARTS or ~/Amiberry/ROMs)")
     p.add_argument("--workdir", default=DEFAULT_WORKDIR, metavar="DIR", help=WORKDIR_HELP)
     p.add_argument("--matrix", default="smoke", choices=matrix.MATRICES,
-                   help="which machines to run (default smoke): smoke = 15 machines, covering CPU classes, chipsets "
+                   help="which machines to run (default smoke): smoke = 16 machines, covering CPU classes, chipsets "
                         "and strict instruction policies; standard = 151, every CPU/FPU variant, board and controller; "
-                        "full = 543, also every JIT "
-                        "sub-option, threaded and softfloat twin; bench = 15, the bench disk (docs/BENCH.md) per "
+                        "full = 583, also every JIT "
+                        "sub-option, threaded and softfloat twin; bench = 21, the bench disk (docs/BENCH.md) per "
                         "CPU family with JIT and threaded twins. `amitorture matrix --matrix NAME` lists them")
     p.add_argument("--config", action="append", metavar="NAME",
                    help="run only these entries: an entry id or a glob such as 'a1200*', from any matrix "
@@ -550,7 +552,7 @@ def _common(p, kick_required=True, param_defaults=True):
                    help="capture the emulator's audio with SDL's disk driver (auto: only disks that send "
                         "audio_mark requests)")
     p.add_argument("--warp", choices=["off", "auto", "on"],
-                   help="off: normal pacing (default); auto: warp only CPU/FPU/MMU set disks, with normal "
+                   help="off: normal pacing (default); auto: warp only the cpu set disk (non-JIT), with normal "
                         "pacing for all other disks and audio captures; on: force warp everywhere "
                         "(experimental, invalidates audio/input/RTC tests). check inherits the "
                         "baseline's policy unless specified. Cannot combine with --set warp=...")
@@ -561,8 +563,8 @@ def _common(p, kick_required=True, param_defaults=True):
     p.add_argument("--module-warp", choices=["auto", "off"], default=None,
                    help="auto (run's default): pacing per module (runner/amitorture/pacing.py): the guest asks before each module "
                         "and modules that measure only emulated time run warped on 68000/68010/cycle-exact machines "
-                        "(display on every machine); families with a threaded CPU and modules with host time stay "
-                        "paced. off (baseline's default; check: the baseline's): the disk's own pacing for every module. "
+                        "(display on every machine; threaded CPUs follow the normal policy, modules with host time stay "
+                        "paced). off (baseline's default; check: the baseline's): the disk's own pacing for every module. "
                         "Ignored with --warp")
     p.add_argument("--ports", metavar="LO-HI",
                    help="serial port range for the emulators (default $AMT_PORTS or 23540-23599)")

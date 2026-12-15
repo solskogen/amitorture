@@ -105,8 +105,9 @@ class Requests:
         self.clock, self.sleep = clock, sleep
         self.t0 = clock() if t0 is None else t0
         self.log = log
-        self.seen = set()          # (seq, id) of requests taken (either transport)
-        self.pending = []          # [(obj, source, t_seen)]
+        self.seen = set()          # (t, seq, id) of requests taken in the current boot (either transport)
+        self.boot = 0              # current boot epoch (incremented by new_boot())
+        self.pending = []          # [(obj, source, t_seen, req_boot)]
         self.host = []             # host records, in the order they were made
         self.stats = {"requests": 0, "acked": 0, "not_acked": 0, "captures": 0, "duplicates": 0}
 
@@ -122,12 +123,13 @@ class Requests:
             self.stats["duplicates"] += 1
             return False
         self.seen.add(key)
-        self.pending.append((obj, source, self.clock()))
+        self.pending.append((obj, source, self.clock(), self.boot))
         return True
 
     def new_boot(self):
         """The guest rebooted (seq restarted): ids and seqs start again."""
         self.seen.clear()
+        self.boot += 1
 
     def waiting(self):
         return bool(self.pending)
@@ -137,11 +139,11 @@ class Requests:
         """Acts on the pending requests. Requests (not captures) wait while
         the mailbox is unknown. Returns the host records made."""
         made, keep = [], []
-        for obj, source, t_seen in self.pending:
+        for obj, source, t_seen, req_boot in self.pending:
             if obj.get("t") == "request" and mbox_addr is None:
-                keep.append((obj, source, t_seen))
+                keep.append((obj, source, t_seen, req_boot))
                 continue
-            h = self._handle(obj, source, t_seen, mbox_addr)
+            h = self._handle(obj, source, t_seen, mbox_addr, req_boot)
             self.host.append(h)
             made.append(h)
         self.pending = keep
@@ -150,7 +152,7 @@ class Requests:
     def _now(self):
         return round(self.clock() - self.t0, 3)
 
-    def _handle(self, obj, source, t_seen, mbox_addr):
+    def _handle(self, obj, source, t_seen, mbox_addr, req_boot=None):
         is_req = obj.get("t") == "request"
         what = obj.get("what") if is_req else {"screen": "screenshot", "audio_start": "audio_mark",
                                                  "audio_stop": "audio_mark"}.get(obj.get("what"), obj.get("what"))
@@ -180,7 +182,8 @@ class Requests:
                 result["ack_error"] = reply
         elif is_req and result.pop("decline", False) and rid is not None:
             # a deliberate "no" (bench_longer/bench_more): answered, not a failure
-            reply = self._ack(mbox_addr, int(rid) | 0x80000000)
+            rid_i = _int(rid, None)
+            reply = self._ack(mbox_addr, rid_i | 0x80000000) if rid_i is not None else f"ERROR\tbad request id {rid!r}"
             acked = reply == "OK"
             result["declined"] = True
             if not acked:
@@ -188,14 +191,19 @@ class Requests:
         elif is_req and not ipc_trouble and rid is not None:
             # cannot serve it (unknown request, no joystick injection, ...):
             # refuse, so the guest stops waiting at once (CONTRACT §13)
-            reply = self._ack(mbox_addr, int(rid) | 0x80000000)
-            result["refused"] = reply == "OK"
+            rid_i = _int(rid, None)
+            if rid_i is not None:
+                reply = self._ack(mbox_addr, rid_i | 0x80000000)
+                result["refused"] = reply == "OK"
+            else:
+                result["refused"] = False
         elif not is_req:
             acked = None          # a capture record wants no ack
         if is_req:
             self.stats["acked" if acked else "not_acked"] += 1
         h = {"t": "host", "id": rid, "what": what, "tag": tag, "acked": acked, "result": result,
-             "req_seq": obj.get("seq"), "req_t": obj.get("t"), "source": source,
+             "req_seq": obj.get("seq"), "req_t": obj.get("t"),
+             "req_boot": self.boot if req_boot is None else req_boot, "source": source,
              "t_seen": round(t_seen - self.t0, 3), "t_done": self._now(),
              "latency_s": round(self.clock() - t_start, 3)}
         if not is_req:
@@ -349,21 +357,35 @@ class Requests:
 
 def attach(merged, host_records):
     """Puts the host records into a records.Merged, each right after the
-    request it answers (matched by seq and id), marked ``host: True`` and
+    request it answers (matched by boot, seq and id), marked ``host: True`` and
     sourced "host". Returns the number attached. Guest record counts
     (done.records, gaps) must skip entries with ``host`` set."""
     if not host_records:
         return 0
     recs = merged.records
+    matched = set()
     for h in host_records:
+        req_boot = h.get("req_boot")
         idx = None
-        for i in range(len(recs) - 1, -1, -1):
-            r = recs[i]["rec"]
-            if not recs[i].get("host") and r.get("t") == h.get("req_t") and r.get("seq") == h.get("req_seq") \
-                    and r.get("id") == h.get("id"):
+        fallback = None
+        for i, entry in enumerate(recs):
+            if entry.get("host"):
+                continue
+            r = entry["rec"]
+            if r.get("t") != h.get("req_t") or r.get("seq") != h.get("req_seq") or r.get("id") != h.get("id"):
+                continue
+            if req_boot is not None and entry.get("boot") != req_boot:
+                continue
+            fallback = i
+            if id(entry) not in matched:
                 idx = i
                 break
-        boot = recs[idx]["boot"] if idx is not None else (recs[-1]["boot"] if recs else 0)
+        if idx is None:
+            idx = fallback
+        if idx is not None:
+            matched.add(id(recs[idx]))
+        boot = recs[idx]["boot"] if idx is not None else (
+            req_boot if req_boot is not None else (recs[-1]["boot"] if recs else 0))
         item = {"boot": boot, "seq": h.get("req_seq"), "rec": h, "sources": ["host"], "host": True}
         if idx is None:
             recs.append(item)

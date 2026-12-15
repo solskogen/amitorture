@@ -585,9 +585,17 @@ def hardware_entries(full=False):
         out.append(e)
     # SCSI controllers with their boot ROMs (media.py attaches a test-owned
     # RDB hardfile to them; the devio module on the exp disk tests it)
+    scsi_roms = {
+        "a2091": {"ids": [55, 54, 206, 53, 215, 202, 268, 56],
+                  "what": "A590/A2091 boot ROM (v7.0 / v6.6 / v6.1 / v6.0 / v5.92 / v4.6 / v4.4 / Guru ROM)",
+                  "option": "a2091_rom_file"},
+        "a4091": {"ids": [58, 57, 240],
+                  "what": "A4091 boot ROM (v40.13 / v40.9 / v40.4)",
+                  "option": "a4091_rom_file"},
+    }
     for model, ctl, cpu in (("A2000", "a2091", None), ("A4000", "a4091", None)):
         e = _hw_entry(model, f"{model.lower()}-scsi-{ctl}", f"SCSI {ctl.upper()} (test-owned hardfile)", {},
-                      disk_groups=["core", "exp"], cpu_key=cpu)
+                      disk_groups=["core", "exp"], board_roms=[scsi_roms[ctl]], cpu_key=cpu)
         e["media"] = {"controller": ctl}
         out.append(e)
     # RTCs: the A500+ (MSM6242B, from chipset_compatible) and an A500 with an

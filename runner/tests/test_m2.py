@@ -658,7 +658,7 @@ class Narrowing(unittest.TestCase):
         out = narrow.run(groups, launch, lambda x: twin, {"cpu": 2}.get, budget_s=1e9, reruns=1,
                          log=lambda m: None, known=known)
         g = out["groups"][0]
-        self.assertNotIn(twin["id"] + "~jit=off", launched)
+        self.assertNotIn(twin["id"] + "~cpu~jit=off", launched)
         reused = [x for x in g["launches"] if x.get("reused")]
         self.assertEqual([(x["axis"], x["reused"]) for x in reused], [("jit", ref["id"])])
         self.assertEqual([f["axis"] for f in g["cases"]["cpu.addx"]["flips"]], ["jit"])
@@ -708,9 +708,9 @@ class Narrowing(unittest.TestCase):
         g = out["groups"][0]
         self.assertTrue(all(p == {"modules": "0x4"} for _, p in launched))
         ids = [x[0] for x in launched]
-        self.assertEqual(ids[0], entry["id"] + "~rerun=1")                  # round 1: one rerun
-        self.assertEqual(ids[1], entry["id"] + "~jit=off")                  # then the most informative axis
-        self.assertIn(entry["id"] + "~rerun=2", ids)
+        self.assertEqual(ids[0], entry["id"] + "~cpu~rerun=1")              # round 1: one rerun
+        self.assertEqual(ids[1], entry["id"] + "~cpu~jit=off")              # then the most informative axis
+        self.assertIn(entry["id"] + "~cpu~rerun=2", ids)
         r = g["cases"]["cpu.addx"]
         self.assertEqual(r["signature"], ["comp_nf=false", "jit=off"])
         self.assertFalse(out["exhausted"])
@@ -730,7 +730,7 @@ class Narrowing(unittest.TestCase):
         g2 = narrow.groups_from(items + [dict(items[0], entry="other")], [res, {"id": "other"}])
         out = narrow.run(g2, launch, lambda x: e2 if (x if isinstance(x, str) else x["id"]) == "other" else entry,
                          {"cpu": 2}.get, budget_s=15, reruns=2, log=lambda m: None, clock=clock)
-        self.assertEqual([x[0].split("~")[1] for x in launched], ["rerun=1", "rerun=1"])
+        self.assertEqual([x[0].split("~")[-1] for x in launched], ["rerun=1", "rerun=1"])
         # parallel launches give the same analysis
         launched.clear()
         out = narrow.run(groups, launch, lambda x: entry, {"cpu": 2}.get, budget_s=1e9, reruns=2,
@@ -750,7 +750,7 @@ class Narrowing(unittest.TestCase):
                 return self.fpx("fail" if bad else "pass")
             out = narrow.run(groups, launch, lambda x: entry, {"cpu": 2}.get, budget_s=1e9, reruns=3,
                              log=lambda m: None)
-            self.assertEqual(launched[:3], [entry["id"] + f"~rerun={i}" for i in (1, 2, 3)])
+            self.assertEqual(launched[:3], [entry["id"] + f"~cpu~rerun={i}" for i in (1, 2, 3)])
             self.assertEqual(len(launched) > 3, expect_variants, launched)
             g = out["groups"][0]
             self.assertEqual(bool(g["not_tried"]), not expect_variants)
@@ -857,7 +857,8 @@ class ReportRender(unittest.TestCase):
         d = tempfile.mkdtemp(dir=os.path.abspath(WORK_TMP) if os.path.isdir(WORK_TMP) else None)
         try:
             summ = report.write_all(d, {"run_id": "t"}, [ref, twin, failing, skipped])
-            md = open(os.path.join(d, "REPORT.md")).read()
+            with open(os.path.join(d, "REPORT.md")) as fh:
+                md = fh.read()
             self.assertLess(md.index("## Coverage"), md.index("## Problems"))
             self.assertIn("config adjusted by emulator: `cpu_threaded` true -> false", md)
             self.assertIn("engine_mismatch", md)

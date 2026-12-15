@@ -83,6 +83,8 @@ def read_adf_payload(adf_bytes):
     relocs = []
     for r in struct.unpack_from(f">{nrel}I", blob, alloc + data_size) if nrel else ():
         loc = (r & 0x3FFFFFFF) + (alloc if r & 0x80000000 else 0)
+        if loc + 4 > len(image):
+            raise CdError(f"ADF relocation offset {loc:#x} outside image ({len(image):#x} bytes)")
         if r & 0x40000000:
             struct.pack_into(">I", image, loc, (struct.unpack_from(">I", image, loc)[0] + alloc) & 0xFFFFFFFF)
         relocs.append(loc)
@@ -346,6 +348,8 @@ def debox_unpack(buf, pos=0, depth=0):
             if n < 4:
                 return None, None
             mid = struct.unpack_from(">I", data, 0)[0]
+            if not 0 < mid <= 1 << 20:
+                return None, None
             inner = _lzss(data[4:n], mid) if method == 1 else (_vrle(data[4:n], mid) if method == 2 else None)
             o = debox_unpack(inner, 0, depth + 1)[0] if inner else None
         elif method == 1:

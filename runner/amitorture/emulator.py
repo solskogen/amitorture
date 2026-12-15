@@ -61,6 +61,8 @@ def interrupt(sig=signal.SIGTERM):
     with _live_lock:
         procs = list(_live)
     for p in procs:
+        if p.poll() is not None:
+            continue
         try:
             os.killpg(p.pid, sig)
         except (ProcessLookupError, PermissionError):
@@ -282,9 +284,13 @@ class Process:
         self.lines = []          # (t, text)
         self.log = open(log_path, "w", encoding="utf-8", errors="replace")
         self.argv = [binary, *args]
-        check_interrupt()
-        self.proc = subprocess.Popen(self.argv, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, start_new_session=True)
+        try:
+            check_interrupt()
+            self.proc = subprocess.Popen(self.argv, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                         stdin=subprocess.DEVNULL, start_new_session=True)
+        except BaseException:
+            self.log.close()
+            raise
         # cpus: run on these host CPUs (best first); host_cpus: on that many of
         # them (without cpus, the last ones the runner may use). Set right
         # after the start, not in the child before exec (a preexec_fn is
@@ -364,7 +370,7 @@ class Process:
         """QUIT over IPC, then SIGTERM, then SIGKILL. Returns how it ended."""
         if not self.alive():
             self.stop_method = "already exited"
-            return self.stop_method
+            return self._done()
         self.killed_by_us = True
         if ipc is not None:
             try:
@@ -400,6 +406,11 @@ class Process:
         except (ProcessLookupError, PermissionError):
             pass
         self.reader.join(timeout=2)
+        if self.proc.stdout:
+            try:
+                self.proc.stdout.close()
+            except OSError:
+                pass
         with _live_lock:
             _live.discard(self.proc)
         with self.lock:     # a reader still alive must not write to a closed log
@@ -418,6 +429,7 @@ class IPC:
         deadline = time.monotonic() + timeout
         last = None
         while time.monotonic() < deadline:
+            check_interrupt()
             s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
                 s.connect(endpoint)

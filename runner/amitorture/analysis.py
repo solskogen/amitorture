@@ -117,7 +117,7 @@ def analyze_run(opts, ctx, entries, results):
     groups = narrow.groups_from(items, results)
     if groups and opts.narrow and opts.narrow_budget > 0 and not opts.no_disk:
         def launch(e, binary=None):
-            r = ctx.run_entries([e], binary=binary)[0]
+            r = ctx.run_one(e, binary=binary) if hasattr(ctx, "run_one") else ctx.run_entries([e], binary=binary)[0]
             return casemod.extract(r)
 
         def entry_of(x):

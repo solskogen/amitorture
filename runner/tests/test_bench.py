@@ -450,9 +450,9 @@ class Compare(unittest.TestCase):
         summ = {"bench": [entry("e", [blk("a", 5.0), blk("stop", 0.3, 2, metric="cpu_per_emu_s"),
                                       blk("u", 7.0, 3, st="unconfirmed"), blk("f", 1, 4, st="fail"),
                                       blk("flood_recovery", 1, 5, metric="cpu_per_emu_s")])]}
-        self.assertEqual(compare.collect(summ), {("e", None, "a"): (5.0, False, "host ns/insn"),
-                                                 ("e", None, "stop"): (0.3, False, "host CPU/emu s"),
-                                                 ("e", None, "u"): (7.0, False, "host ns/insn")})
+        self.assertEqual(compare.collect(summ), {("e", None, "a", 1, None): (5.0, False, "host ns/insn"),
+                                                 ("e", None, "stop", 2, None): (0.3, False, "host CPU/emu s"),
+                                                 ("e", None, "u", 3, None): (7.0, False, "host ns/insn")})
 
 
 class Matrix(unittest.TestCase):

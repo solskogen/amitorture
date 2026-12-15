@@ -564,21 +564,27 @@ def _verdict(a, b):
 def judge(change, tolerance, spreads=(None, None), confirmed=True):
     """(verdict, why, note) of a change in percent (> 0: B is slower).
     ``spreads``: the launch-to-launch spread in percent of each side (None:
-    one launch, or unknown); with both known they are the noise allowance."""
+    one launch, or unknown); known spread(s) set the noise allowance."""
     same, border = tolerance
     why = note = None
-    if None in spreads and spreads != (None, None):
+    known = [s for s in spreads if s is not None]
+    if len(known) == 1:
         note = "launch spread unknown on " + ("A" if spreads[0] is None else "B")
     if abs(change) <= same:
         v = "same"
     elif abs(change) <= border:
         v = "borderline"
-    elif None not in spreads:
-        # several launches each: launch-to-launch variation is the noise
-        allow = SPREAD_FACTOR * sum(spreads)
-        v = "noisy" if abs(change) <= allow else "slower" if change > 0 else "faster"
-        if v == "noisy":
-            why = f"the launches of the two runs differ by up to {allow:.1f}% between them"
+    elif known:
+        # launch-to-launch variation is the noise (using whichever side(s) have a known spread)
+        allow = SPREAD_FACTOR * sum(known)
+        if abs(change) <= allow:
+            v = "noisy"
+            why = f"the launches of the run(s) differ by up to {allow:.1f}% between them"
+        elif len(known) < 2 and not confirmed:
+            v = "noisy"
+            why = "one launch, unconfirmed repetitions"
+        else:
+            v = "slower" if change > 0 else "faster"
     elif not confirmed:
         v = "noisy"
         why = "one launch, unconfirmed repetitions"
@@ -650,8 +656,16 @@ def tier_means(rows):
     for r in rows:
         if r.get("change_pct") is None or r["verdict"] not in ("same", "borderline", "slower", "faster", "noisy"):
             continue
+        a, b = r.get("a"), r.get("b")
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and a > 0 and b > 0:
+            lv = math.log(b / a)
+        else:
+            x = r["change_pct"] / 100
+            if x <= -1.0:
+                continue
+            lv = math.log1p(x)
         k = (r["entry"], r.get("disk"), r.get("tier"))
-        acc.setdefault(k, []).append(math.log1p(r["change_pct"] / 100))
+        acc.setdefault(k, []).append(lv)
     return [{"entry": e, "disk": d, "tier": t, "blocks": len(v),
              "change_pct": round(math.expm1(sum(v) / len(v)) * 100, 3)}
             for (e, d, t), v in sorted(acc.items(), key=lambda kv: tuple(str(x) for x in kv[0]))]

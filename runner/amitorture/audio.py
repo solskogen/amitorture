@@ -408,9 +408,12 @@ class Capture:
         return res
 
     def read(self, a, b):
-        with open(self.path, "rb") as fh:
-            fh.seek(a)
-            return fh.read(max(0, b - a))
+        try:
+            with open(self.path, "rb") as fh:
+                fh.seek(a)
+                return fh.read(max(0, b - a))
+        except FileNotFoundError:
+            return b""
 
     def analyse_range(self, a, b, rid, tag, args):
         data = self.read(a, b)

@@ -143,10 +143,6 @@ def build(per_entry, meta, **bk):
     return {"format": FORMAT, "meta": dict(meta, unstable_cases=unstable), "entries": ents}
 
 
-def _ran(status):
-    return status in ("pass", "fail", "incomplete")
-
-
 def config_changes(base_entry, now_entry):
     if base_entry is None or now_entry is None:
         return []
@@ -189,10 +185,14 @@ def diff(baseline, check, registry=None):
                           "baseline_status": b["statuses"], "status": c["statuses"]}
         ctx = {"config_changes": changes}
         abnormal = {"crash", "hang", "timeout", "error", "incomplete", "skip"}
-        if set(b["statuses"]) & abnormal != set(c["statuses"]) & abnormal:
-            add("entry_status", eid, baseline=b["statuses"], now=c["statuses"],
-                why=f"entry ended {c['statuses']} (baseline {b['statuses']})", **ctx)
         good = complete_runs(c["statuses"], c["runs"])
+        b_complete = b.get("complete_runs")
+        if b_complete is None:
+            b_complete = sum(1 for s in b["statuses"] if s in COMPLETE)
+        if set(b["statuses"]) & abnormal != set(c["statuses"]) & abnormal or (b_complete > 0 and not good):
+            add("entry_status", eid, baseline=b["statuses"], now=c["statuses"],
+                why=f"entry ended {c['statuses']} (baseline {b['statuses']})"
+                    + (" (no complete runs)" if b_complete > 0 and not good else ""), **ctx)
         if not good:
             continue
         now = stability(good)

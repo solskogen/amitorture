@@ -78,32 +78,33 @@ def metric(block):
 
 
 def collect(summary):
-    """{(entry, disk, block): (value, higher_is_better, unit)} from summary.json."""
+    """{(entry, disk, blk, id, kset): (value, higher_is_better, unit)} from summary.json."""
     out = {}
     for e in summary.get("bench") or []:
         for b in e.get("blocks") or []:
             m = metric(b)
             if m is not None:
-                out[(e["entry"], e.get("disk"), b["blk"])] = m
+                out[(e["entry"], e.get("disk"), *bench.block_key(b))] = m
     return out
 
 
 def verdict(a, b, higher, threshold):
     """a, b: the repeats of A and B. Returns (verdict, change_pct), where
-    change_pct > 0 means B is better."""
+    change_pct = (median(b) / median(a) - 1) * 100 (for lower-is-better
+    metrics, change_pct > 0 means B is slower, matching bench.py)."""
     ma, mb = statistics.median(a), statistics.median(b)
     if ma <= 0 or mb <= 0:
         return "incomparable", None
-    change = (mb / ma - 1) * 100 if higher else (ma / mb - 1) * 100
+    change = (mb / ma - 1) * 100
     if abs(change) <= threshold:
         return "same", change
     if higher:
-        worse, better = max(b) < min(a), min(b) > max(a)
+        worse, better = change < 0 and max(b) < min(a), change > 0 and min(b) > max(a)
     else:
-        worse, better = min(b) > max(a), max(b) < min(a)
-    if change < 0 and worse:
+        worse, better = change > 0 and min(b) > max(a), change < 0 and max(b) < min(a)
+    if worse:
         return "slower", change
-    if change > 0 and better:
+    if better:
         return "faster", change
     return "borderline", change
 
@@ -113,13 +114,21 @@ def analyse(runs, labels, threshold):
     series = {}
     for r in runs:
         for key, (v, higher, unit) in r["values"].items():
+            if len(key) == 3:
+                entry, disk, blk = key
+                key = (entry, disk, blk, None, None)
             s = series.setdefault(key, {"higher": higher, "unit": unit, labels[0]: [], labels[1]: []})
             s[r["label"]].append(v)
     rows = []
-    for (entry, disk, blk), s in sorted(series.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2])):
+    for (entry, disk, blk, bid, kset), s in sorted(
+            series.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2], str(kv[0][3]), str(kv[0][4]))):
         a, b = s[labels[0]], s[labels[1]]
         row = {"entry": entry, "disk": disk, "blk": blk, "unit": s["unit"], "higher_is_better": s["higher"],
                "a": a, "b": b}
+        if bid is not None:
+            row["id"] = bid
+        if kset is not None:
+            row["kset"] = kset
         if not a or not b:
             row.update(verdict="incomplete", change_pct=None)
         else:
@@ -146,7 +155,7 @@ def markdown(manifest, rows):
          f"CPU affinity {manifest['affinity']}",
          f"- host: {casemod.host_desc(manifest['host'])}",
          f"- verdicts: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())), "",
-         "Change > 0: B is better (lower host ns per unit, or less host CPU per emulated second). "
+         "Lower is better (host ns per unit, or host CPU per emulated second). Change > 0: slower (B / A - 1). "
          "**slower**/**faster**: beyond the threshold and the repeats do not "
          "overlap; borderline: beyond the threshold but they overlap (rerun with more repeats).", "",
          f"| entry | block | measure | {la} | {lb} | change | verdict |", "|---|---|---|---|---|---|---|"]
@@ -155,7 +164,8 @@ def markdown(manifest, rows):
         v = f"**{v}**" if v in ("slower", "faster") else v
         ch = "-" if r.get("change_pct") is None else f"{r['change_pct']:+.1f}%"
         name = r["entry"] + (f" [{r['disk']}]" if r.get("disk") else "")
-        L.append(f"| {name} | {r['blk']} | {r['unit']} | {' / '.join(_fmt(x) for x in r['a'])} | "
+        blk = r["blk"] + (f" ({r['kset']})" if r.get("kset") else "")
+        L.append(f"| {name} | {blk} | {r['unit']} | {' / '.join(_fmt(x) for x in r['a'])} | "
                  f"{' / '.join(_fmt(x) for x in r['b'])} | {ch} | {v} |")
     L.extend(["", "## Launches", ""])
     for run in manifest["runs"]:
@@ -224,6 +234,8 @@ def run(a):
                 cmd += ["--adf", adf]
             if a.kickstarts:
                 cmd += ["--kickstarts", a.kickstarts]
+            if a.pin:
+                cmd += ["--pin", a.pin]
             for c in a.config or []:
                 cmd += ["--config", c]
             for s in a.set or []:
@@ -283,4 +295,6 @@ def exit_status(rows, launches=None):
         return 1, "NOTHING MEASURED"
     if any(r["verdict"] == "incomplete" for r in rows):
         return 1, "INCOMPLETE"
+    if all(r["verdict"] == "incomparable" for r in rows):
+        return 1, "NOTHING COMPARED"
     return 0, "OK"

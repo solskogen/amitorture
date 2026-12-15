@@ -66,10 +66,14 @@ ADF_BLOCKS = 1760
 HDF_HEADS, HDF_SECS = 16, 63
 HDF_CYL = HDF_HEADS * HDF_SECS
 RDB_CYLS = 2              # cylinders reserved for the RDB area
-ROM_DIRS = [os.path.expanduser("~/Amiberry/ROMs")]
 BOARD_ROMS = {"a2091": ["amiga-boot-a590.rom", "a590.rom", "a2091.rom"],
               "a590": ["amiga-boot-a590.rom", "a590.rom"],
               "a4091": ["amiga-boot-a4091.rom", "a4091.rom"]}
+BOARD_ROM_IDS = {
+    "a2091": [55, 54, 206, 53, 215, 202, 268, 56],
+    "a590": [55, 54, 206, 53, 215, 202, 268, 56],
+    "a4091": [58, 57, 240],
+}
 
 
 def crc32(b):
@@ -330,8 +334,21 @@ ALIASES = {"a600": "gayle", "a1200": "gayle", "ide": "gayle", "a4000": "a4000ide
            "a3000scsi": "a3000", "uaehf": "uae"}
 
 
-def find_board_rom(controller, rom_dirs=None):
-    for d in (rom_dirs or ROM_DIRS):
+def find_board_rom(controller, rom_dirs=None, romset=None):
+    if romset is not None:
+        r = romset.find(BOARD_ROM_IDS.get(controller, []))
+        if r is not None:
+            return r["path"]
+    if not rom_dirs:
+        return None
+    from . import romid
+    ids = BOARD_ROM_IDS.get(controller, [])
+    for d in rom_dirs:
+        if ids and os.path.isdir(d):
+            rs = romid.RomSet(romid.scan_dir(d))
+            r = rs.find(ids)
+            if r is not None:
+                return r["path"]
         for name in BOARD_ROMS.get(controller, []):
             p = os.path.join(d, name)
             if os.path.isfile(p):
@@ -343,14 +360,15 @@ def floppy1_lines(adf_path):
     return ["nr_floppies=2", "floppy1type=0", f"floppy1={adf_path}", "floppy1wp=false"]
 
 
-def config_lines(controller, hdf_path=None, adf_path=None, rom_path=None, unit=0, rdb=None, readonly=False):
+def config_lines(controller, hdf_path=None, adf_path=None, rom_path=None, unit=0, rdb=None, readonly=False,
+                 rom_dirs=None, romset=None):
     """Amiberry option lines ("key=value") attaching the media.
 
     controller: gayle | a4000ide | a3000 | a2091 (A590) | a4091 | uae | None
     (None: only the ADF). rdb: True if the hardfile has an RDB (geometry
     0,0,0 makes Amiberry treat it as a whole disk and read the RDB); None
-    asks the file. rom_path: the board ROM for a2091/a4091 (searched in
-    ~/Amiberry/ROMs when not given)."""
+    asks the file. rom_path: the board ROM for a2091/a4091 (or resolved via
+    romset / explicit rom_dirs; never scans outside --kickstarts)."""
     lines = []
     if adf_path:
         lines += floppy1_lines(adf_path)
@@ -362,9 +380,9 @@ def config_lines(controller, hdf_path=None, adf_path=None, rom_path=None, unit=0
     _, hdc, extra = CONTROLLERS[c]
     lines += extra
     if c in ("a2091", "a4091"):
-        rom_path = rom_path or find_board_rom(c)
+        rom_path = rom_path or find_board_rom(c, rom_dirs=rom_dirs, romset=romset)
         if not rom_path:
-            raise FileNotFoundError(f"no {c} boot ROM found ({', '.join(BOARD_ROMS[c])})")
+            raise FileNotFoundError(f"no {c} boot ROM found in --kickstarts ({', '.join(BOARD_ROMS[c])})")
         lines.append(f"{c}_rom_file={rom_path}")
     if rdb is None:
         rdb = bool(verify(hdf_path).get("rdb"))
@@ -400,7 +418,7 @@ def default_controller(entry=None, options=None):
 
 
 def make_set(media_dir, controller=None, size_mb=8, rdb=True, adf=True, unit=0, rom_path=None,
-             run_uuid=None, partition=False, tag="amt", pcmcia_sram=False):
+             run_uuid=None, partition=False, tag="amt", pcmcia_sram=False, rom_dirs=None, romset=None):
     """Creates the media in media_dir and returns {"options": {...}, "media": [...], "lines": [...]}."""
     media_dir = os.path.abspath(media_dir)
     os.makedirs(media_dir, exist_ok=True)
@@ -414,13 +432,13 @@ def make_set(media_dir, controller=None, size_mb=8, rdb=True, adf=True, unit=0, 
         hdf_path = os.path.join(media_dir, f"{tag}-{c}-{'rdb' if rdb else 'plain'}.hdf")
         media.append(create_rdb_hdf(hdf_path, size_mb, u, partition) if rdb else create_hdf(hdf_path, size_mb, u))
         if c in ("a2091", "a4091") and rom_path is None:
-            src = find_board_rom(c)
+            src = find_board_rom(c, rom_dirs=rom_dirs, romset=romset)
             if src:
                 os.makedirs(os.path.join(media_dir, "roms"), exist_ok=True)
                 rom_path = os.path.join(media_dir, "roms", os.path.basename(src))
                 if not os.path.exists(rom_path):
                     shutil.copyfile(src, rom_path)
-    lines = config_lines(c, hdf_path, adf_path, rom_path, unit, rdb)
+    lines = config_lines(c, hdf_path, adf_path, rom_path, unit, rdb, rom_dirs=rom_dirs, romset=romset)
     opts = {}
     for line in lines:
         k, v = line.split("=", 1)
@@ -434,7 +452,7 @@ def make_set(media_dir, controller=None, size_mb=8, rdb=True, adf=True, unit=0, 
     return {"options": opts, "lines": lines, "media": media, "controller": c, "uuid": u.hex()}
 
 
-def prepare(entry=None, options=None, media_dir=None, seed=1):
+def prepare(entry=None, options=None, media_dir=None, seed=1, romset=None):
     """Runner hook (runner.py _media_options): media for one matrix entry.
     entry['media'] may set controller / size_mb / rdb / adf / unit / rom."""
     entry = entry or {}
@@ -442,9 +460,12 @@ def prepare(entry=None, options=None, media_dir=None, seed=1):
     c = default_controller(entry, options)
     cs = str((options or entry.get("options") or {}).get("chipset_compatible") or entry.get("model") or "").upper()
     sram = m.get("pcmcia_sram", cs in ("A600", "A1200"))   # every Gayle machine gets the test SRAM card
+    rom_path = m.get("rom")
+    if c in ("a2091", "a4091") and rom_path is None:
+        rom_path = (options or {}).get(f"{c}_rom_file") or (entry.get("options") or {}).get(f"{c}_rom_file")
     return make_set(media_dir, c, size_mb=m.get("size_mb", 8), rdb=m.get("rdb", True), adf=m.get("adf", True),
-                    unit=m.get("unit", 0), rom_path=m.get("rom"), partition=m.get("partition", False),
-                    pcmcia_sram=sram)
+                    unit=m.get("unit", 0), rom_path=rom_path, partition=m.get("partition", False),
+                    pcmcia_sram=sram, romset=romset)
 
 
 def main(argv=None):

@@ -14,8 +14,10 @@ class Verdict(unittest.TestCase):
     def test_lower_is_better_frame_blocks(self):
         v, change = compare.verdict([1.0, 1.02, 0.98], [2.0, 2.1, 1.9], False, 2)
         self.assertEqual(v, "slower")
-        self.assertAlmostEqual(change, -50.0)
-        self.assertEqual(compare.verdict([1.0, 1.02, 0.98], [0.5, 0.55, 0.52], False, 2)[0], "faster")
+        self.assertAlmostEqual(change, 100.0)
+        v2, change2 = compare.verdict([1.0, 1.02, 0.98], [0.5, 0.55, 0.52], False, 2)
+        self.assertEqual(v2, "faster")
+        self.assertAlmostEqual(change2, -48.0)
 
     def test_analyse_marks_missing_side_incomplete(self):
         runs = [{"label": "A", "values": {("e", None, "add_l"): (100, False, "host ns/insn"),

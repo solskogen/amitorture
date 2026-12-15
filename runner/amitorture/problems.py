@@ -217,7 +217,8 @@ def group(items, results, narrowing=None):
                          if narrowing else {}})
     for k, its in others.items():
         entries = sorted({i["entry"] for i in its})
-        low = all(i.get("confidence") == "low" for i in its) or k[0] in ("fpu_mode_difference", "config_not_applied")
+        low = (all(i.get("severity") == "low" or i.get("confidence") == "low" for i in its)
+               or k[0] in ("fpu_mode_difference", "config_not_applied", "transport_corrupt_recovered"))
         if k[0] == "probe_mismatch" and len(k) > 2:
             title = f"probe sees {k[1]}={k[2]} where the config asked otherwise"
         elif k[0] == "config_not_applied":
@@ -376,10 +377,6 @@ def entry_from_pack(pack):
     e["matrices"] = set(e.get("matrices") or [])
     e["params"] = dict(pack.get("params") or {})
     return e
-
-
-def summarize_cfg(entry):
-    return matrix.summary_line(entry["options"])
 
 
 def pointers_for(item, result, src):

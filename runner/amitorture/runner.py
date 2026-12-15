@@ -236,6 +236,9 @@ class EntryRun:
             return None
         h = res["header"]
         self.mb["last_header"] = h.as_dict()
+        if res.get("reset"):
+            with self.lock:
+                self.mbox_parser.splitter.skip(0)
         if res["data"] or res["lost"]:
             self.mbox_log.write(json.dumps({"t": round(time.monotonic() - self.t0, 3), "event": "data",
                                             "header": h.as_dict(), "lost": res["lost"], "lost_at": res["lost_at"],
@@ -435,15 +438,19 @@ def final_screenshot(ipc, rawdir, res):
 
 
 def _launch_once(opts, entry, run, argv, env, home, rawdir, port, res, extra_options=None):
-    proc = emulator.Process(opts.binary, argv, env, os.path.join(rawdir, "amiberry.log"), cwd=home,
-                            host_cpus=entry.get("host_cpus"), cpus=getattr(opts, "pin_cpus", None))
-    if entry.get("host_cpus") or getattr(opts, "pin_cpus", None):
-        res["host_cpus"] = {"asked": entry.get("host_cpus"), "pinned_to": proc.host_cpus}
-    run.pid = proc.proc.pid
-    serial = emulator.SerialClient(port, os.path.join(rawdir, "serial.bin"), on_data=run.on_serial)
+    proc = None
+    serial = None
     ipc = None
     ended = None
+    exit_before_stop = None
+    stop = None
     try:
+        proc = emulator.Process(opts.binary, argv, env, os.path.join(rawdir, "amiberry.log"), cwd=home,
+                                host_cpus=entry.get("host_cpus"), cpus=getattr(opts, "pin_cpus", None))
+        if entry.get("host_cpus") or getattr(opts, "pin_cpus", None):
+            res["host_cpus"] = {"asked": entry.get("host_cpus"), "pinned_to": proc.host_cpus}
+        run.pid = proc.proc.pid
+        serial = emulator.SerialClient(port, os.path.join(rawdir, "serial.bin"), on_data=run.on_serial)
         m, t = proc.wait_for(r"IPC: Listening on (\S+)", opts.boot_timeout)
         if not m:
             ended = "crash" if not proc.alive() else "error"
@@ -466,6 +473,8 @@ def _launch_once(opts, entry, run, argv, env, home, rawdir, port, res, extra_opt
                 final_screenshot(ipc, rawdir, res)
     except (OSError, RunnerError) as e:
         emulator.check_interrupt()          # the IPC broke because Ctrl+C stopped the emulator
+        if proc is None or serial is None:
+            raise
         # A lost IPC connection usually means the emulator is dying: give its
         # crash handler time to finish and exit before classifying.
         t_end = time.monotonic() + 10.0
@@ -481,24 +490,27 @@ def _launch_once(opts, entry, run, argv, env, home, rawdir, port, res, extra_opt
             ended = "error"
             res["reason"] = f"{type(e).__name__}: {e}"
     finally:
-        exit_before_stop = proc.exit_info()
-        stop = proc.stop(ipc)
+        if proc is not None:
+            exit_before_stop = proc.exit_info()
+            stop = proc.stop(ipc)
         if ipc:
             ipc.close()
-        serial.stop()
+        if serial is not None:
+            serial.stop()
         run.close()
     return proc, serial, ipc, ended, exit_before_stop, stop
 
 
-def _media_options(opts, ctx, entry, media_dir):
+def _media_options(opts, ctx, entry, media_dir, board_opts=None):
     """Test-owned media (ADF/HDF) from media.py, when that module exists.
 
     media.py belongs to the devio module. Expected API (any of these names):
     prepare / make_media / config_options / config_lines, called with the
     keyword arguments it accepts out of (entry, options, media_dir, workdir,
-    dir, outdir, seed, params). It returns a dict of Amiberry options, a list
+    dir, outdir, seed, params, romset). It returns a dict of Amiberry options, a list
     of "key=value" lines, or {"options": {...}, ...}. Anything else, or an
-    exception, is recorded and the run goes on without test media."""
+    exception, is recorded and the run goes on without test media (missing
+    board ROMs raise FileNotFoundError and skip the entry cleanly)."""
     if not opts.media or opts.no_disk:
         return {}, None
     try:
@@ -516,8 +528,10 @@ def _media_options(opts, ctx, entry, media_dir):
     if fn is None:
         return {}, {"available": False, "error": "media.py has none of prepare/make_media/config_options/config_lines"}
     params = merge_params(opts.params, entry.get("params", {}))
-    have = {"entry": entry, "options": entry["options"], "media_dir": media_dir, "workdir": media_dir,
-            "dir": media_dir, "outdir": media_dir, "seed": int(params.get("seed", 1) or 1), "params": params}
+    merged_opts = dict(entry["options"], **(board_opts or {}))
+    have = {"entry": entry, "options": merged_opts, "media_dir": media_dir, "workdir": media_dir,
+            "dir": media_dir, "outdir": media_dir, "seed": int(params.get("seed", 1) or 1), "params": params,
+            "romset": ctx.get("romset")}
     try:
         sig = inspect.signature(fn)
         kwargs = {k: v for k, v in have.items() if k in sig.parameters}
@@ -525,6 +539,8 @@ def _media_options(opts, ctx, entry, media_dir):
             out = fn(media_dir)
         else:
             out = fn(**kwargs)
+    except FileNotFoundError as e:
+        return {}, {"available": True, "function": fn.__name__, "skip": f"no board ROM: {e}"}
     except Exception as e:
         return {}, {"available": True, "function": fn.__name__, "error": f"{type(e).__name__}: {e}"}
     info = {"available": True, "function": fn.__name__}
@@ -981,7 +997,14 @@ def _run_disk(opts, ctx, entry, binary=None, extra_options=None, disk=None):
         cd_opts = {"cdimage0": f"{iso},image", "nr_floppies": "0", "floppy0type": "-1"}
         floppy = ""
     # Config
-    media_opts, media_info = _media_options(opts, ctx, entry, media_dir)
+    media_opts, media_info = _media_options(opts, ctx, entry, media_dir, board_opts=board_opts)
+    if media_info and media_info.get("skip"):
+        res["status"] = "skip"
+        res["reason"] = media_info["skip"]
+        res["media"] = media_info
+        if not opts.keep:
+            _safe_rmtree(etmp, ctx["tmp"])
+        return res
     if cd_opts:
         # no floppy drive on a CD-booted machine: drop test floppies (DF1)
         dropped = sorted(k for k in media_opts if k.startswith("floppy") or k == "nr_floppies")
@@ -1005,110 +1028,111 @@ def _run_disk(opts, ctx, entry, binary=None, extra_options=None, disk=None):
     res["warp"]["modules"] = mwarp
     extra["warp"] = "true" if res["warp"]["effective"] or res["warp"]["boot"] else "false"
     port = emulator.pick_port(*(opts.ports or emulator.PORT_RANGE))
-    cfg_entry = dict(entry, options={k: (v.replace("{media}", media_dir) if isinstance(v, str) else v)
-                                     for k, v in entry["options"].items()})
-    opts_written, text = amiberry_cfg.build(cfg_entry, rom_path=rom_cfg, floppy=floppy, serial_port=port,
-                                            media_dir=media_dir, ext_rom_path=ext_cfg, extra=extra)
-    conf = os.path.join(etmp, f"{safe}{dsuf}.uae")
-    with open(conf, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    cfgdir = os.path.join(ctx["results"], "configs")
-    shutil.copyfile(conf, os.path.join(cfgdir, f"{safe}{dsuf}.uae"))
-    home = os.path.join(etmp, "home")
-    env = emulator.isolated_env(home, tmpdir=os.path.join(etmp, "tmp"), show=getattr(opts, "show", False))
-    # Audio capture (SDL3 disk driver) only where the disk asks for audio
-    # marks (or --audio on); the dummy driver otherwise.
-    audio_path = None
-    if capture:
-        audio_path = os.path.join(etmp, "audio.raw")
-        env.update(audiomod.env_for(audio_path))
-    # The disks of one machine have the same config but for the floppy, the
-    # serial port and the pacing: check it with --dump-config once per run.
-    vkey = amiberry_cfg.verify_key(binary, text, etmp)
-    with ctx["lock"]:
-        ver = ctx.setdefault("verified", {}).get(vkey)
-    if ver is None:
-        ver = amiberry_cfg.verify(binary, conf, env)
-        if ver.get("ok"):
-            with ctx["lock"]:
-                ctx["verified"][vkey] = ver
-    else:
-        ver = dict(ver, cached=True)
-    with open(os.path.join(cfgdir, f"{safe}{dsuf}.resolved.uae"), "w", encoding="utf-8") as fh:
-        fh.write(ver.get("resolved_text", ""))
-    res["config"] = {"file": f"configs/{safe}{dsuf}.uae", "resolved": f"configs/{safe}{dsuf}.resolved.uae",
-                     "dump_ok": ver.get("ok"), "differences": ver.get("differences", []),
-                     "unknown_options": ver.get("unknown_options", []), "fixup_messages": ver.get("fixup_messages", []),
-                     "error": ver.get("error"), "returncode": ver.get("returncode"), "stderr": ver.get("stderr"),
-                     "serial_port": port}
-    res["resolved_options"] = {k: v for k, v in (ver.get("resolved") or {}).items()
-                               if k in entry["options"] or k in amiberry_cfg.DWRITE_DEFAULTS}
-    # "config adjusted by emulator": the machine that ran is not the one designed
-    adj = [d for d in ver.get("differences", []) if d["option"] not in ADJUST_IGNORE]
-    if adj:
-        res["adjusted"] = adj
-    error = amiberry_cfg.verification_error(ver)
-    if error:
-        res["status"], res["reason"], res["ended"] = "error", error, "error"
-        emulator.release_port(port)
-        if not opts.keep:
-            _safe_rmtree(etmp, ctx["tmp"])
-        return res
-    # Launch
-    rel = f"raw/{safe}/{dname}/" if dname else f"raw/{safe}/"
-    if entry.get("bench_launch", 1) > 1:
-        rel += f"launch{entry['bench_launch']}/"
-    rawdir = os.path.join(ctx["results"], rel)
-    os.makedirs(rawdir, exist_ok=True)
-    res["raw"] = rel
-    argv = ["-G", "--log", "--config", conf]
-    res["command"] = {"argv": [binary, *argv], "env": {k: env[k] for k in (
-        "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "AMIBERRY_HOME_DIR", "TMPDIR",
-        "SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER", "SDL_AUDIO_DRIVER", "SDL_AUDIODRIVER",
-        "SDL_AUDIO_DISK_OUTPUT_FILE", "WAYLAND_DISPLAY", "DISPLAY") if k in env}}
-    eopts = opts if binary == opts.binary else _with_binary(opts, binary)
-    t_start = time.time()
-    attempts = []
-    slot = emulator.emulator_slot()
-    t_wait = time.time()
-    res["emulator_slot"] = slot.__enter__()     # held until this emulator has exited
-    res["slot_wait_s"] = round(time.time() - t_wait, 2)
-    t_start = time.time()
-    load_start = _loadavg()
     try:
-        for attempt in range(1, LAUNCH_ATTEMPTS + 1):
-            cap = None
-            if audio_path:
-                if os.path.exists(audio_path):
-                    os.remove(audio_path)
-                cap = audiomod.Capture(audio_path, rawdir, rel)
-            run = EntryRun(eopts, entry, rawdir, rel, audio=cap, warp=res["warp"]["effective"],
-                           boot_warp=res["warp"]["boot"])
-            if res["warp"].get("group") == "bench" and _flag_on(params, "host"):
-                run.start_bench()
-            log(opts, f"{rid}{(' [' + dname + ']') if dname else ''}: launching ({entry['title']}), serial port {port}"
-                + (f", attempt {attempt}" if attempt > 1 else "")
-                + (f", binary {binary}" if binary != opts.binary else "")
-                + f", warp {'on' if res['warp']['effective'] else 'off'} ({res['warp']['reason']})"
-                + (", warped boot" if res["warp"]["boot"] else ""))
-            proc, serial, ipc, ended, exit_before_stop, stop = _launch_once(eopts, entry, run, argv, env, home,
-                                                                            rawdir, port, res, extra_options)
-            emulator.check_interrupt()      # stopped by Ctrl+C: not a result
-            sdl_fail, _ = proc.find(r"SDL could not initialize")
-            if ended == "crash" and sdl_fail and not run.any_records() and attempt < LAUNCH_ATTEMPTS:
-                # Known start-up flake (display/SDL init), not a guest-visible failure: retry.
-                attempts.append({"attempt": attempt, "why": sdl_fail.group(0), "exit": exit_before_stop,
-                                 "log_tail": proc.tail(10)})
-                for f in ("amiberry.log", "serial.bin", "mailbox.jsonl"):
-                    p = os.path.join(rawdir, f)
-                    if os.path.exists(p):
-                        os.replace(p, os.path.join(rawdir, f"attempt{attempt}.{f}"))
-                res["reason"] = None
-                time.sleep(1.0)
-                continue
-            break
+        cfg_entry = dict(entry, options={k: (v.replace("{media}", media_dir) if isinstance(v, str) else v)
+                                         for k, v in entry["options"].items()})
+        opts_written, text = amiberry_cfg.build(cfg_entry, rom_path=rom_cfg, floppy=floppy, serial_port=port,
+                                                media_dir=media_dir, ext_rom_path=ext_cfg, extra=extra)
+        conf = os.path.join(etmp, f"{safe}{dsuf}.uae")
+        with open(conf, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        cfgdir = os.path.join(ctx["results"], "configs")
+        shutil.copyfile(conf, os.path.join(cfgdir, f"{safe}{dsuf}.uae"))
+        home = os.path.join(etmp, "home")
+        env = emulator.isolated_env(home, tmpdir=os.path.join(etmp, "tmp"), show=getattr(opts, "show", False))
+        # Audio capture (SDL3 disk driver) only where the disk asks for audio
+        # marks (or --audio on); the dummy driver otherwise.
+        audio_path = None
+        if capture:
+            audio_path = os.path.join(etmp, "audio.raw")
+            env.update(audiomod.env_for(audio_path))
+        # The disks of one machine have the same config but for the floppy, the
+        # serial port and the pacing: check it with --dump-config once per run.
+        vkey = amiberry_cfg.verify_key(binary, text, etmp)
+        with ctx["lock"]:
+            ver = ctx.setdefault("verified", {}).get(vkey)
+        if ver is None:
+            ver = amiberry_cfg.verify(binary, conf, env)
+            if ver.get("ok"):
+                with ctx["lock"]:
+                    ctx["verified"][vkey] = ver
+        else:
+            ver = dict(ver, cached=True)
+        with open(os.path.join(cfgdir, f"{safe}{dsuf}.resolved.uae"), "w", encoding="utf-8") as fh:
+            fh.write(ver.get("resolved_text", ""))
+        res["config"] = {"file": f"configs/{safe}{dsuf}.uae", "resolved": f"configs/{safe}{dsuf}.resolved.uae",
+                         "dump_ok": ver.get("ok"), "differences": ver.get("differences", []),
+                         "unknown_options": ver.get("unknown_options", []), "fixup_messages": ver.get("fixup_messages", []),
+                         "error": ver.get("error"), "returncode": ver.get("returncode"), "stderr": ver.get("stderr"),
+                         "serial_port": port}
+        res["resolved_options"] = {k: v for k, v in (ver.get("resolved") or {}).items()
+                                   if k in entry["options"] or k in amiberry_cfg.DWRITE_DEFAULTS}
+        # "config adjusted by emulator": the machine that ran is not the one designed
+        adj = [d for d in ver.get("differences", []) if d["option"] not in ADJUST_IGNORE]
+        if adj:
+            res["adjusted"] = adj
+        error = amiberry_cfg.verification_error(ver)
+        if error:
+            res["status"], res["reason"], res["ended"] = "error", error, "error"
+            if not opts.keep:
+                _safe_rmtree(etmp, ctx["tmp"])
+            return res
+        # Launch
+        rel = f"raw/{safe}/{dname}/" if dname else f"raw/{safe}/"
+        if entry.get("bench_launch", 1) > 1:
+            rel += f"launch{entry['bench_launch']}/"
+        rawdir = os.path.join(ctx["results"], rel)
+        os.makedirs(rawdir, exist_ok=True)
+        res["raw"] = rel
+        argv = ["-G", "--log", "--config", conf]
+        res["command"] = {"argv": [binary, *argv], "env": {k: env[k] for k in (
+            "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "AMIBERRY_HOME_DIR", "TMPDIR",
+            "SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER", "SDL_AUDIO_DRIVER", "SDL_AUDIODRIVER",
+            "SDL_AUDIO_DISK_OUTPUT_FILE", "WAYLAND_DISPLAY", "DISPLAY") if k in env}}
+        eopts = opts if binary == opts.binary else _with_binary(opts, binary)
+        t_start = time.time()
+        attempts = []
+        slot = emulator.emulator_slot()
+        t_wait = time.time()
+        res["emulator_slot"] = slot.__enter__()     # held until this emulator has exited
+        res["slot_wait_s"] = round(time.time() - t_wait, 2)
+        t_start = time.time()
+        load_start = _loadavg()
+        try:
+            for attempt in range(1, LAUNCH_ATTEMPTS + 1):
+                cap = None
+                if audio_path:
+                    if os.path.exists(audio_path):
+                        os.remove(audio_path)
+                    cap = audiomod.Capture(audio_path, rawdir, rel)
+                run = EntryRun(eopts, entry, rawdir, rel, audio=cap, warp=res["warp"]["effective"],
+                               boot_warp=res["warp"]["boot"])
+                if res["warp"].get("group") == "bench" and _flag_on(params, "host"):
+                    run.start_bench()
+                log(opts, f"{rid}{(' [' + dname + ']') if dname else ''}: launching ({entry['title']}), serial port {port}"
+                    + (f", attempt {attempt}" if attempt > 1 else "")
+                    + (f", binary {binary}" if binary != opts.binary else "")
+                    + f", warp {'on' if res['warp']['effective'] else 'off'} ({res['warp']['reason']})"
+                    + (", warped boot" if res["warp"]["boot"] else ""))
+                proc, serial, ipc, ended, exit_before_stop, stop = _launch_once(eopts, entry, run, argv, env, home,
+                                                                                rawdir, port, res, extra_options)
+                emulator.check_interrupt()      # stopped by Ctrl+C: not a result
+                sdl_fail, _ = proc.find(r"SDL could not initialize")
+                if ended == "crash" and sdl_fail and not run.any_records() and attempt < LAUNCH_ATTEMPTS:
+                    # Known start-up flake (display/SDL init), not a guest-visible failure: retry.
+                    attempts.append({"attempt": attempt, "why": sdl_fail.group(0), "exit": exit_before_stop,
+                                     "log_tail": proc.tail(10)})
+                    for f in ("amiberry.log", "serial.bin", "mailbox.jsonl"):
+                        p = os.path.join(rawdir, f)
+                        if os.path.exists(p):
+                            os.replace(p, os.path.join(rawdir, f"attempt{attempt}.{f}"))
+                    res["reason"] = None
+                    time.sleep(1.0)
+                    continue
+                break
+        finally:
+            slot.__exit__(None, None, None)
     finally:
-        slot.__exit__(None, None, None)
         emulator.release_port(port)
     res["launch_attempts"] = attempts
     selftest_info = res.pop("_selftest", None)
@@ -1276,10 +1300,10 @@ def run_bench_rounds(opts, ctx, entries, plandir, baseline=None):
     rounds = []
     ctx.bench_rounds = rounds
     for k in range(1, n + 1):
-        ents = entries if k == 1 else [dict(e, bench_launch=k) for e in entries]
         if k == 2:
-            fresh = [e for e in ents if not e.get("bench_plan")]
+            fresh = [e for e in entries if not e.get("bench_plan")]
             bench.freeze_plans(fresh, bench.summary(rounds[0]), plandir)
+        ents = entries if k == 1 else [dict(e, bench_launch=k) for e in entries]
         if n > 1:
             log(opts, f"bench launch {k} of {n}")
         rounds.append(ctx.run_entries(ents))
@@ -1922,69 +1946,101 @@ class Context:
         self.results = os.path.abspath(results_dir)
         # Short paths: Amiberry's IPC socket lives in <entry tmp>/home/run and
         # AF_UNIX paths are limited to 107 bytes.
+        import tempfile
         self.tmp_parent = os.path.join(work, "tmp")
         if len(self.tmp_parent) > 56:
-            self.tmp_parent = os.path.join(adfmod.REPO, "work", "tmp")
-        os.makedirs(self.tmp_parent, exist_ok=True)
-        import tempfile
-        self.tmp = tempfile.mkdtemp(prefix=f"{label[:3]}{os.getpid()}-", dir=self.tmp_parent)
-        self.d = {"results": self.results, "tmp": self.tmp, "media": os.path.join(self.tmp, "shared"),
-                  "lock": threading.Lock(), "bake_lock": threading.Lock(), "seq": [0]}
-        self.d["disks"] = None
-        if not opts.no_disk:
-            set_dir = resolve_disk_set(opts)
-            if set_dir:
-                self.d["disks"] = adfmod.disk_set(set_dir)
-                if not self.d["disks"]:
-                    raise RunnerError(f"--disk-set {set_dir}: no amitorture-*.adf in it")
-                self.d["adf_src"] = self.d["disks"][0][1]
-                self.d["disk_set"] = set_dir
+            repo_tmp = os.path.join(adfmod.REPO, "work", "tmp")
+            if len(repo_tmp) <= 56:
+                self.tmp_parent = repo_tmp
             else:
-                default_adf = adfmod.BENCH_ADF if opts.matrix == "bench" else adfmod.DEFAULT_ADF
-                self.d["adf_src"] = os.path.abspath(opts.adf or default_adf)
-                if not os.path.isfile(self.d["adf_src"]):
-                    if default_adf == adfmod.BENCH_ADF and not opts.adf:
-                        raise RunnerError(f"bench disk {default_adf} not found (build it with "
-                                          "`make -C disk bench`, or pass --adf PATH)")
-                    raise RunnerError(f"test disk {self.d['adf_src']} not found (build it with `make -C disk set` "
-                                      "or `make -C disk`, pass --disk-set DIR / --adf PATH, or use --no-disk)")
-        for d in (self.tmp, self.d["media"], os.path.join(self.results, "configs"), os.path.join(self.results, "raw")):
-            os.makedirs(d, exist_ok=True)
-        watched = isolation.watched_paths(extra=[(os.path.dirname(opts.binary), False, "warn"),
-                                                 (os.path.abspath(opts.kickstarts), False, "warn")])
-        self.guard = isolation.Guard(watched).__enter__()
-        self.times = LaunchTimes(os.path.join(work, "launch-times.json"))
-        probe_home = os.path.join(self.tmp, "probe-home")
-        env = emulator.isolated_env(probe_home)
-        self.environment = {
-            "run_id": self.run_id,
-            "amiberry": emulator.binary_info(opts.binary, env),
-            "host": envinfo.host(),
-            "amitorture": envinfo.git_rev(),
-            "kickstarts_dir": os.path.abspath(opts.kickstarts),
-            "roms": romid.scan_dir(opts.kickstarts),
-            "disk_source": None if opts.no_disk else (
-                {"set": self.d.get("disk_set"), "path": self.d.get("disk_set"),
-                 "build_id": " | ".join(adfmod.header_info(p).get("build_id") or "?" for _, p in self.d["disks"]),
-                 "disks": [dict(adfmod.header_info(p), name=n) for n, p in self.d["disks"]]}
-                if self.d.get("disks") else adfmod.header_info(self.d["adf_src"])),
-            "params": opts.params,
-            "workdir": work,
-            "tmpdir": self.tmp,
-            "options": {"timeout": opts.timeout, "hang": opts.hang, "no_disk": opts.no_disk, "selftest": opts.selftest,
-                        "configs": opts.configs, "matrix": opts.matrix, "sets": opts.sets, "jobs": opts.jobs,
-                        "show": getattr(opts, "show", False), "warp": opts.warp,
-                        "module_warp": getattr(opts, "module_warp", None) or "off"},
-            "plan": getattr(opts, "plan_info", None),
-        }
-        self.d["romset"] = romid.RomSet(self.environment["roms"])
-        self._binfo = {opts.binary: self.environment["amiberry"]}
+                sys_tmp = tempfile.gettempdir()
+                self.tmp_parent = sys_tmp if len(sys_tmp) <= 56 else ("/tmp" if os.path.isdir("/tmp") else sys_tmp)
+        os.makedirs(self.tmp_parent, exist_ok=True)
+        self.tmp = tempfile.mkdtemp(prefix=f"{label[:3]}{os.getpid()}-", dir=self.tmp_parent)
+        self.guard = None
+        try:
+            self.d = {"results": self.results, "tmp": self.tmp, "media": os.path.join(self.tmp, "shared"),
+                      "lock": threading.Lock(), "bake_lock": threading.Lock(), "seq": [0]}
+            self.d["disks"] = None
+            if not opts.no_disk:
+                set_dir = resolve_disk_set(opts)
+                if set_dir:
+                    self.d["disks"] = adfmod.disk_set(set_dir)
+                    if not self.d["disks"]:
+                        raise RunnerError(f"--disk-set {set_dir}: no amitorture-*.adf in it")
+                    self.d["adf_src"] = self.d["disks"][0][1]
+                    self.d["disk_set"] = set_dir
+                else:
+                    default_adf = adfmod.BENCH_ADF if opts.matrix == "bench" else adfmod.DEFAULT_ADF
+                    self.d["adf_src"] = os.path.abspath(opts.adf or default_adf)
+                    if not os.path.isfile(self.d["adf_src"]):
+                        if default_adf == adfmod.BENCH_ADF and not opts.adf:
+                            raise RunnerError(f"bench disk {default_adf} not found (build it with "
+                                              "`make -C disk bench`, or pass --adf PATH)")
+                        raise RunnerError(f"test disk {self.d['adf_src']} not found (build it with `make -C disk set` "
+                                          "or `make -C disk`, pass --disk-set DIR / --adf PATH, or use --no-disk)")
+            for d in (self.tmp, self.d["media"], os.path.join(self.results, "configs"), os.path.join(self.results, "raw")):
+                os.makedirs(d, exist_ok=True)
+            watched = isolation.watched_paths(extra=[(os.path.dirname(opts.binary), False, "warn"),
+                                                     (os.path.abspath(opts.kickstarts), False, "warn")])
+            self.guard = isolation.Guard(watched, names=(os.path.basename(opts.binary),)).__enter__()
+            self.times = LaunchTimes(os.path.join(work, "launch-times.json"))
+            probe_home = os.path.join(self.tmp, "probe-home")
+            env = emulator.isolated_env(probe_home)
+            self.environment = {
+                "run_id": self.run_id,
+                "amiberry": emulator.binary_info(opts.binary, env),
+                "host": envinfo.host(),
+                "amitorture": envinfo.git_rev(),
+                "kickstarts_dir": os.path.abspath(opts.kickstarts),
+                "roms": romid.scan_dir(opts.kickstarts),
+                "disk_source": None if opts.no_disk else (
+                    {"set": self.d.get("disk_set"), "path": self.d.get("disk_set"),
+                     "build_id": " | ".join(adfmod.header_info(p).get("build_id") or "?" for _, p in self.d["disks"]),
+                     "disks": [dict(adfmod.header_info(p), name=n) for n, p in self.d["disks"]]}
+                    if self.d.get("disks") else adfmod.header_info(self.d["adf_src"])),
+                "params": opts.params,
+                "workdir": work,
+                "tmpdir": self.tmp,
+                "options": {"timeout": opts.timeout, "hang": opts.hang, "no_disk": opts.no_disk, "selftest": opts.selftest,
+                            "configs": opts.configs, "matrix": opts.matrix, "sets": opts.sets, "jobs": opts.jobs,
+                            "show": getattr(opts, "show", False), "warp": opts.warp,
+                            "module_warp": getattr(opts, "module_warp", None) or "off"},
+                "plan": getattr(opts, "plan_info", None),
+            }
+            self.d["romset"] = romid.RomSet(self.environment["roms"])
+            self._binfo = {opts.binary: self.environment["amiberry"]}
+            self._binfo_lock = threading.Lock()
+        except BaseException:
+            if self.guard is not None:
+                self.guard.__exit__(None, None, None)
+            if not opts.keep:
+                _safe_rmtree(self.tmp, self.tmp_parent)
+            raise
 
     def binary_info(self, binary):
-        if binary not in self._binfo:
-            env = emulator.isolated_env(os.path.join(self.tmp, "probe-home"))
-            self._binfo[binary] = emulator.binary_info(binary, env)
-        return self._binfo[binary]
+        with self._binfo_lock:
+            if binary not in self._binfo:
+                env = emulator.isolated_env(os.path.join(self.tmp, "probe-home"))
+                self._binfo[binary] = emulator.binary_info(binary, env)
+            return self._binfo[binary]
+
+    def run_one(self, entry, binary=None, extra_options=None):
+        """Runs a single entry synchronously in the caller's thread without
+        spawning nested executors or touching results_so_far (used by narrowing)."""
+        opts = self.opts
+        try:
+            r = run_entry(opts, self.d, entry, binary=binary, extra_options=extra_options)
+        except RunnerError as ex:
+            r = entry_error(entry, ex)
+        except Exception as ex:
+            import traceback
+            r = entry_error(entry, f"runner exception {type(ex).__name__}: {ex}")
+            r["traceback"] = traceback.format_exc()[-3000:]
+        if r["status"] in ("skip", "error") and "process" not in r:
+            log(opts, f"{entry['id']}: {r['status']}: {r['reason']}")
+        r["isolation_changes_so_far"] = len([c for c in self.guard.check() if c["severity"] == "fail"])
+        return r
 
     def run_entries(self, entries, binary=None, extra_options=None, on_result=None):
         """Runs entries, opts.jobs launches at a time, and returns their
@@ -2167,7 +2223,7 @@ def select_entries(opts):
         from . import plan
         allowed = (opts.params or {}).get("modules")
         rest, opts.plan_info = plan.build([e for e in entries if not matrix.is_bench(e)],
-                                          allowed=None if allowed is None else int(str(allowed), 0))
+                                          allowed=None if allowed is None else _mask(allowed))
         entries = rest + bench_ents
     return entries
 
@@ -2206,10 +2262,8 @@ def run(opts):
         outdir = os.path.abspath(opts.out)
         if os.path.exists(outdir):
             raise RunnerError(f"--out {opts.out}: already exists")
-        os.makedirs(outdir)
     else:
-        outdir = unique_dir(os.path.join(os.path.abspath(opts.workdir), "results", run_id))
-    run_id = os.path.basename(outdir)
+        outdir = None
     entries = select_entries(opts)
     nb = sum(1 for e in entries if matrix.is_bench(e))
     if nb and nb < len(entries):
@@ -2218,7 +2272,7 @@ def run(opts):
         opts.matrix = "bench"       # the bench disk, also for bench entries named with --config
         if opts.jobs > 1 and not opts.jobs_auto:
             log(opts, f"--jobs {opts.jobs} ignored: bench entries run one at a time (docs/BENCH.md)")
-            opts.jobs = 1
+        opts.jobs = 1
     if opts.launches is not None and opts.launches < 1:
         raise RunnerError("--launches must be at least 1")
     opts.pin_cpus = resolve_pin(getattr(opts, "pin", None), bool(nb))
@@ -2232,6 +2286,12 @@ def run(opts):
             baseline = bench.load(opts.bench_baseline)
         except ValueError as e:
             raise RunnerError(f"--bench-baseline: {e}")
+    if opts.out:
+        os.makedirs(outdir)
+    else:
+        outdir = unique_dir(os.path.join(os.path.abspath(opts.workdir), "results", run_id))
+    run_id = os.path.basename(outdir)
+    if baseline is not None:
         bench.freeze_plans(entries, baseline, os.path.join(outdir, "plans"))
     ctx = Context(opts, outdir, run_id)
     results, extra = None, None

@@ -89,8 +89,11 @@ def parse_line(line: bytes, source: str = "?", offset: int = 0) -> Record | None
     (noise), else a Record whose crc_ok / problems say what is wrong."""
     line = line.rstrip(b"\r\n")
     # Tolerate leading garbage before the JSON (e.g. a ROM's debug output on
-    # serial without a newline): start at the first '{'.
-    start = line.find(b"{")
+    # serial without a newline): prefer the record opener '{"v":' over any
+    # stray '{' in earlier debug text.
+    start = line.find(b'{"v":')
+    if start < 0:
+        start = line.find(b"{")
     if start < 0:
         return None
     star = line.rfind(b" *")

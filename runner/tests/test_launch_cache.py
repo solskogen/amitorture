@@ -22,9 +22,11 @@ class VerifyKey(unittest.TestCase):
 
     def test_per_launch_lines_do_not_count(self):
         a = amiberry_cfg.verify_key("/bin/true", self.cfg("/w/e001"), "/w/e001")
-        b = amiberry_cfg.verify_key("/bin/true", self.cfg("/w/e002", serial_port="TCP://127.0.0.1:23599",
-                                                          warp="false", floppy_speed="100"), "/w/e002")
+        b = amiberry_cfg.verify_key("/bin/true", self.cfg("/w/e002", serial_port="TCP://127.0.0.1:23599"), "/w/e002")
         self.assertEqual(a, b)
+        # warp and floppy_speed must invalidate the cache so disks with different pacing don't reuse stale dumps
+        self.assertNotEqual(a, amiberry_cfg.verify_key("/bin/true", self.cfg("/w/e002", warp="false"), "/w/e002"))
+        self.assertNotEqual(a, amiberry_cfg.verify_key("/bin/true", self.cfg("/w/e002", floppy_speed="100"), "/w/e002"))
 
     def test_the_machine_counts(self):
         a = amiberry_cfg.verify_key("/bin/true", self.cfg("/w/e001"), "/w/e001")
@@ -53,10 +55,6 @@ class BakeCache(unittest.TestCase):
                          lock=lock)
         self.assertNotEqual(other["params"], fresh["params"])
         self.assertEqual(len(os.listdir(os.path.join(d, "c"))), 2)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class FloppySpeed(unittest.TestCase):
@@ -88,3 +86,7 @@ class FloppySpeed(unittest.TestCase):
         for v, want in (("800", 800), ("turbo", 0xFFFF), ("100", 100)):
             info = adf.bake(CORE, os.path.join(d, f"{v}.adf"), {"floppy": v})
             self.assertEqual(info["params"]["floppy"], want)
+
+
+if __name__ == "__main__":
+    unittest.main()

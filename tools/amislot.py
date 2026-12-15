@@ -45,8 +45,19 @@ def lock_dir():
     return d
 
 
+def _available_cpus():
+    if hasattr(os, "sched_getaffinity"):
+        try:
+            n = len(os.sched_getaffinity(0))
+            if n > 0:
+                return n
+        except OSError:
+            pass
+    return os.cpu_count() or 1
+
+
 def max_slots():
-    n = max(1, (os.cpu_count() or 1) - 1)
+    n = max(1, _available_cpus() - 1)
     try:
         req = int(os.environ.get("AMT_MAX_EMU", "0"))
     except ValueError:
@@ -54,52 +65,62 @@ def max_slots():
     return min(req, n) if req > 0 else n
 
 
+def _proc_stat(pid):
+    """(name, state, ppid, starttime) from /proc/<pid>/stat, or None."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as fh:
+            st = fh.read()
+        lp = st.index(b"(")
+        rp = st.rindex(b")")
+        name = st[lp + 1:rp]
+        rest = st[rp + 2:].split()
+        if len(rest) < 20:
+            return None
+        return name, rest[0], int(rest[1]), rest[19]
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _is_amiberry_proc(pid, name):
+    if name.startswith(b"amiberry"):
+        return True
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            argv0 = fh.read().split(b"\0", 1)[0]
+        return os.path.basename(argv0).startswith(b"amiberry")
+    except OSError:
+        return False
+
+
 def _amiberry_procs():
     """{pid: ppid} of live amiberry processes."""
     procs = {}
-    for pid in os.listdir("/proc"):
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return procs
+    for pid in entries:
         if not pid.isdigit():
             continue
-        try:
-            with open(f"/proc/{pid}/stat", "rb") as fh:
-                st = fh.read()
-            name = st[st.index(b"(") + 1:st.rindex(b")")]
-            rest = st[st.rindex(b")") + 2:].split()
-        except (OSError, ValueError):
+        info = _proc_stat(pid)
+        if info is None:
             continue
-        if name == b"amiberry" and rest and rest[0] not in (b"Z", b"X"):
-            procs[int(pid)] = int(rest[1])
+        name, state, ppid, _start = info
+        if state not in (b"Z", b"X") and _is_amiberry_proc(pid, name):
+            procs[int(pid)] = ppid
     return procs
 
 
-def _amiberry_pids():
-    pids = set()
-    for pid in os.listdir("/proc"):
-        if not pid.isdigit():
-            continue
-        try:
-            with open(f"/proc/{pid}/stat", "rb") as fh:
-                st = fh.read()
-            name = st[st.index(b"(") + 1:st.rindex(b")")]
-            state = st[st.rindex(b")") + 2:st.rindex(b")") + 3]
-        except (OSError, ValueError):
-            continue
-        if name == b"amiberry" and state not in (b"Z", b"X"):
-            pids.add(int(pid))
-    return pids
-
-
-def running_emulators():
-    """All amiberry processes alive on this machine."""
-    return len(_amiberry_pids())
-
-
-def _registered(d, n):
+def _registered(d, n=None):
     """(emulator pids, holder pids) written by current slot holders."""
     emus, holders = set(), set()
-    for i in range(n):
+    try:
+        names = [fn for fn in os.listdir(d) if fn.startswith("emu-slot-")]
+    except OSError:
+        names = [f"emu-slot-{i}" for i in range(n or 0)]
+    for name in names:
         try:
-            with open(os.path.join(d, f"emu-slot-{i}")) as fh:
+            with open(os.path.join(d, name)) as fh:
                 for line in fh:
                     w = line.split()
                     if len(w) >= 2 and w[0] == "emu":
@@ -134,14 +155,24 @@ class Slot(int):
     @staticmethod
     def wait_gone(pid, timeout=30.0):
         """True once the process has exited."""
+        pid = int(pid)
+        has_proc = os.path.isdir("/proc")
+        info0 = _proc_stat(pid) if has_proc else None
+        start0 = info0[3] if info0 is not None else None
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             try:
-                os.kill(int(pid), 0)
-            except OSError:
+                os.kill(pid, 0)
+            except ProcessLookupError:
                 return True
-            if int(pid) not in _amiberry_pids():
-                return True
+            except PermissionError:
+                pass
+            if has_proc:
+                info = _proc_stat(pid)
+                if info is None or info[1] in (b"Z", b"X"):
+                    return True
+                if start0 is not None and info[3] != start0:
+                    return True
             time.sleep(0.2)
         return False
 

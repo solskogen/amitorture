@@ -190,8 +190,13 @@ def decode(data: bytes, name="capture"):
             problems.append(f"{where}failed bench block(s): {', '.join(map(str, bfail))}")
         if s["done"] is None:
             problems.append(f"{where}no done record")
-        elif isinstance(s["done"].get("records"), int) and s["done"]["records"] != len(recs):
-            problems.append(f"{where}done says {s['done']['records']} records, got {len(recs)}")
+        else:
+            if isinstance(s["done"].get("records"), int) and s["done"]["records"] != len(recs):
+                problems.append(f"{where}done says {s['done']['records']} records, got {len(recs)}")
+            if s["done"].get("aborted"):
+                problems.append(f"{where}done.aborted={s['done']['aborted']}")
+            if not nfail and not bfail and (s["done"].get("fail") or 0) > 0:
+                problems.append(f"{where}done says {s['done']['fail']} failed")
     if not boots:
         problems.append("no records in the capture")
     L.append("")

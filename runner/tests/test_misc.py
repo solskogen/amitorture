@@ -431,13 +431,17 @@ class Interrupt(unittest.TestCase):
         self.addCleanup(lambda: os.environ.__setitem__("AMT_MAX_EMU", old) if old is not None
                         else os.environ.pop("AMT_MAX_EMU", None))
         for cpus, want in ((8, 7), (4, 3), (2, 1), (1, 1), (None, 1)):
-            with mock.patch.object(amislot.os, "cpu_count", return_value=cpus):
+            with mock.patch.object(amislot.os, "sched_getaffinity", side_effect=OSError), \
+                    mock.patch.object(amislot.os, "cpu_count", return_value=cpus):
                 self.assertEqual(amislot.max_slots(), want, cpus)
-        with mock.patch.object(amislot.os, "cpu_count", return_value=8):
+        with mock.patch.object(amislot.os, "sched_getaffinity", return_value=set(range(4))), \
+                mock.patch.object(amislot.os, "cpu_count", return_value=16):
+            self.assertEqual(amislot.max_slots(), 3)
+        with mock.patch.object(amislot.os, "sched_getaffinity", return_value=set(range(8))):
             os.environ["AMT_MAX_EMU"] = "2"
             self.assertEqual(amislot.max_slots(), 2)
             os.environ["AMT_MAX_EMU"] = "8"
-            self.assertEqual(amislot.max_slots(), 7)       # never above nproc - 1
+            self.assertEqual(amislot.max_slots(), 7)       # never above available CPUs - 1
 
     def test_slot_wait_is_cancellable(self):
         import amislot
@@ -518,7 +522,9 @@ class SpeedTrims(unittest.TestCase):
         root = os.path.join(os.path.dirname(__file__), "..", "..", "disk", "modules")
         found = {}
         for f in glob.glob(os.path.join(root, "*.c")):
-            for m in re.finditer(r"^AMT_MODULE\(\s*(\w+)\s*,\s*(\d+)\s*,", open(f).read(), re.M):
+            with open(f, encoding="utf-8") as fh:
+                txt = fh.read()
+            for m in re.finditer(r"^AMT_MODULE\(\s*(\w+)\s*,\s*(\d+)\s*,", txt, re.M):
                 found[m.group(1)] = int(m.group(2))
         self.assertEqual(found, matrix.MODULE_IDS)
 

@@ -236,7 +236,14 @@ def parse(text):
         if not line or line.startswith(";") or "=" not in line:
             continue
         k, v = line.split("=", 1)
-        out[k.strip()] = v.strip()
+        k, v = k.strip(), v.strip()
+        if k in out:
+            if isinstance(out[k], list):
+                out[k].append(v)
+            else:
+                out[k] = [out[k], v]
+        else:
+            out[k] = v
     return out
 
 
@@ -246,8 +253,9 @@ def _norm(v):
 
 
 # Per-launch lines of a generated config: the same machine's disks differ
-# only in these (and in the launch's temp dir in paths).
-VOLATILE = ("floppy0", "floppy1", "floppy2", "floppy3", "serial_port", "warp", "floppy_speed")
+# only in these (and in the launch's temp dir in paths). warp and floppy_speed
+# stay in verify_key so disks with different pacing do not reuse a stale dump.
+VOLATILE = ("floppy0", "floppy1", "floppy2", "floppy3", "serial_port")
 
 
 def verify_key(binary, text, launch_dir):
@@ -329,9 +337,15 @@ def differences(wrote, resolved, notes=()):
             got = DWRITE_DEFAULTS[k]
         else:
             continue
-        if _norm(got) != _norm(v):
-            if k.endswith("rom_file") and v and got and os.path.basename(str(v)) == os.path.basename(str(got)):
-                continue    # Amiberry writes a board ROM back as its file name: the same file
+        if isinstance(v, list) or isinstance(got, list):
+            va = sorted(_norm(x) for x in (v if isinstance(v, list) else [v]))
+            ga = sorted(_norm(x) for x in (got if isinstance(got, list) else [got]))
+            same = va == ga
+        else:
+            same = _norm(got) == _norm(v)
+            if not same and k.endswith("rom_file") and v and got and os.path.basename(str(v)) == os.path.basename(str(got)):
+                same = True    # Amiberry writes a board ROM back as its file name: the same file
+        if not same:
             hints = FIXUP_HINTS.get(k, ())
             because = [n for n in notes if any(h in n for h in hints)]
             diffs.append({"option": k, "wrote": v, "resolved": got if k in resolved else f"{got} (absent: default)",

@@ -51,10 +51,6 @@ def slow(entry):
             or _true(o.get("cpu_cycle_exact")))
 
 
-def _threaded(entry):
-    return _true((entry.get("options") or {}).get("cpu_threaded"))
-
-
 def families(entries):
     """{entry id: family root id}: a twin belongs to its reference's family."""
     by_id = {e["id"]: e for e in entries}

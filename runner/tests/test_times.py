@@ -24,8 +24,10 @@ class Times(unittest.TestCase):
         for t, line in lines_at:
             data += line
             arr.append([t, len(data)])
-        open(os.path.join(disk, "serial.bin"), "wb").write(data)
-        json.dump(arr, open(os.path.join(disk, "serial-times.json"), "w"))
+        with open(os.path.join(disk, "serial.bin"), "wb") as fh:
+            fh.write(data)
+        with open(os.path.join(disk, "serial-times.json"), "w", encoding="utf-8") as fh:
+            json.dump(arr, fh)
         return d, disk
 
     def test_modules_and_first_record(self):

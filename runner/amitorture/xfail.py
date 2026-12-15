@@ -45,6 +45,8 @@ def _globs(v):
 
 def match(registry, key, entry_id, options=None):
     """The registry entry (with its key as "key") for this case, or None."""
+    if entry_id == "imported":
+        return None
     options = options or {}
     base_key = key.split("#", 1)[0]
     def ok(o, v):
@@ -72,7 +74,10 @@ def classify(registry, fps_by_entry, results):
     by_id = {r["id"]: r for r in results}
     xf, fixed = [], []
     for eid, fp in fps_by_entry.items():
-        opts = (by_id.get(eid) or {}).get("options") or {}
+        res = by_id.get(eid) or {}
+        if eid == "imported" or res.get("machine_from_probe"):
+            continue
+        opts = res.get("options") or {}
         for key, c in fp["cases"].items():
             m = match(registry, key, eid, opts)
             if not m:

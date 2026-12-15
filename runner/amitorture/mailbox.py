@@ -79,7 +79,10 @@ def read_header(reader, addr):
     vals = reader.read_longs([addr + 4 * k for k in range(4)] + [addr + 16 + 4 * k for k in range(7)])
     if any(v is None for v in vals) or tuple(vals[:4]) != MAGIC_LONGS:
         return None
-    return Header(addr, vals[4:])
+    h = Header(addr, vals[4:])
+    if h.version != 1 or not (16 <= h.ring_size <= MAX_RING) or h.ring_size % 4 != 0:
+        return None
+    return h
 
 
 def read_ring_bytes(reader, addr, ring_size, pos, n):
@@ -121,7 +124,7 @@ class RingFollower:
         self.on_header = on_header
 
     def poll(self):
-        """Returns dict(header=Header, data=bytes, lost=int, lost_at=int) or None if the mailbox vanished.
+        """Returns dict(header=Header, data=bytes, lost=int, lost_at=int, reset=bool) or None if the mailbox vanished.
 
         With no new bytes the header is read once: the second read only
         guards ring bytes read in between, and every read costs the
@@ -131,9 +134,11 @@ class RingFollower:
             return None
         if self.on_header is not None:
             self.on_header(h1)
+        reset = False
         if h1.total < self.pos:
             # total went backwards: the mailbox was re-initialised at the same address.
             self.pos = 0
+            reset = True
         lost, lost_at = 0, self.pos
         avail = h1.total - self.pos
         if avail > h1.ring_size:
@@ -143,7 +148,7 @@ class RingFollower:
         data = b""
         if not avail and not lost:
             self.header = h1
-            return {"header": h1, "data": data, "lost": 0, "lost_at": lost_at}
+            return {"header": h1, "data": data, "lost": 0, "lost_at": lost_at, "reset": reset}
         if avail:
             data = read_ring_bytes(self.reader, self.addr, h1.ring_size, self.pos, avail)
         h2 = read_header(self.reader, self.addr)
@@ -152,16 +157,23 @@ class RingFollower:
             lost += len(data)
             self.pos += len(data)
             data = b""
+        elif h2.total < h1.total:
+            # mailbox was re-initialised mid-read: discard torn bytes and reset cleanly
+            data = b""
+            self.pos = 0
+            reset = True
         elif h2.total - h2.ring_size > self.pos:
             over = min(h2.total - h2.ring_size - self.pos, len(data))
             # The first `over` bytes may be torn: drop them.
             data = data[over:]
             lost += over
             self.pos += over
-        self.pos += len(data)
+            self.pos += len(data)
+        else:
+            self.pos += len(data)
         self.lost += lost
         self.header = h2 or h1
-        return {"header": self.header, "data": data, "lost": lost, "lost_at": lost_at}
+        return {"header": self.header, "data": data, "lost": lost, "lost_at": lost_at, "reset": reset}
 
 
 def read_jsonl(lines):
