@@ -25,6 +25,7 @@ AMT_MODULE(bench_mmu, 43, AMT_PH_BARE, 0, 0, POOL);
 extern UWORD bmm_fam, bmm_fexp, bmm_keep;
 extern ULONG bmm_tc, bmm_tt[2], bmm_crp[2], bmm_root, bmm_orig[11];
 extern ULONG bmm_fdesc, bmm_finv, bmm_fval, bmm_fva, bmm_old2;
+extern volatile ULONG bmm_faults;
 void  bmm_save(void);
 void  bmm_setup(void);
 void  bmm_restore(void);
@@ -193,6 +194,7 @@ static ULONG run_fault(ULONG count, void *ctx)
 {
     struct rd *r = ctx;
     r->count = count;
+    bmm_faults = 0;
     use(tc_on);
     return bmm_fault(count);
 }
@@ -214,9 +216,18 @@ static int vf_count(void *ctx, ULONG *sum)
     struct rd *r = ctx;
     return *sum == r->count * r->expect;
 }
+static int vf_fault(void *ctx, ULONG *sum)
+{
+    struct rd *r = ctx;
+    return *sum == r->count * r->expect && bmm_faults == r->count;
+}
 static int vf_ptest(void *ctx, ULONG *sum)
 {
     struct rd *r = ctx;
+    if (fam_ == 3)
+        return (*sum & 0xee47UL) == r->expect;
+    if (fam_ == 4)
+        return (*sum & 0xfffffff7UL) == r->expect;
     return *sum == r->expect;
 }
 
@@ -229,6 +240,8 @@ static void blk(struct bh_blk *b, const char *name, UWORD id, bh_fn fn, void *ct
     b->flags = 0;
     b->run = fn;
     b->ctx = ctx;
+    b->prep = 0;
+    b->post = 0;
     b->verify = vf;
     b->per = per;
     b->unit = unit;
@@ -242,7 +255,7 @@ static void set_blocks(const char *mem)
     blk(&bl[0], "mmu_off", 220, run_read, &r_off, vf_count, 256, "read", mem);
     blk(&bl[1], "mmu_hit", 221, run_read, &r_hit, vf_count, 256, "read", mem);
     blk(&bl[2], "mmu_walk", 222, run_read, &r_walk, vf_count, 256, "read", mem);
-    blk(&bl[3], "mmu_fault", 223, run_fault, &r_flt, vf_count, 1, "fault", mem);
+    blk(&bl[3], "mmu_fault", 223, run_fault, &r_flt, vf_fault, 1, "fault", mem);
     blk(&bl[4], "mmu_pflusha", 224, run_pflusha, &r_pf, 0, 16, "insn", mem);
     blk(&bl[5], "mmu_ptest", 225, run_ptest, &r_pt, vf_ptest, 16, "insn", mem);
     blk(&bl[6], "mmu_plpa", 226, run_ptest, &r_pt, vf_ptest, 16, "insn", mem);
@@ -401,7 +414,7 @@ void amt_run_bench_mmu(void)
     r_flt.expect = VL(P);
     bmm_fva = W + 0x100000UL;
     r_pt.base = W;
-    r_pt.expect = fam == 6 ? P : W;
+    r_pt.expect = fam == 3 ? 0x0203UL : fam == 4 ? ((P & 0xfffff000UL) | cm_p | 0x11UL) : P;
 
     bmm_setup();
     translates = 0;

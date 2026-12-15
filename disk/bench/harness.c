@@ -198,6 +198,8 @@ static ULONG timed(const struct bh_blk *b, ULONG count, const char *phase, ULONG
     if (++seq > 255)
         seq = 1;
     amt_watchdog_kick();
+    if (b->prep)
+        b->prep(b->ctx);
     wait_frame();
     /* the last record before the run: a host that stamps the arrival of
      * serial bytes has the run's start in its newline, and its end in the
@@ -211,10 +213,10 @@ static ULONG timed(const struct bh_blk *b, ULONG count, const char *phase, ULONG
     /* display DMA (bitplanes, copper, sprites) off while a block runs, as
      * xsysinfo does: code, stack and data on the chip bus would otherwise
      * share it with the status screen. The frame and thread blocks measure
-     * the emulator with its display; blocks about contention turn on what
-     * they need themselves. */
+     * the emulator with its display; blocks with BH_KEEPDMA enable what
+     * they need in prep before wait_frame and restore it in post. */
     dma = (UWORD)(CREG(R_DMACONR) & 0x01a0);
-    if (!(b->flags & (BH_FRAME | BH_HOST)))
+    if (!(b->flags & (BH_FRAME | BH_HOST | BH_KEEPDMA)))
         CREG(R_DMACON) = 0x01a0;
     t0 = amt_ticks();
     if (tod_ok)
@@ -223,7 +225,7 @@ static ULONG timed(const struct bh_blk *b, ULONG count, const char *phase, ULONG
     t1 = amt_ticks();
     if (tod_ok)
         l1 = tod_lines();
-    if (!(b->flags & (BH_FRAME | BH_HOST))) {
+    if (!(b->flags & (BH_FRAME | BH_HOST | BH_KEEPDMA))) {
         CREG(R_DMACON) = 0x01a0;
         CREG(R_DMACON) = (UWORD)(0x8000 | dma);
     }
@@ -252,6 +254,8 @@ static ULONG timed(const struct bh_blk *b, ULONG count, const char *phase, ULONG
     json_int("t", (long)d);
     json_obj_end();
     json_end();
+    if (b->post)
+        b->post(b->ctx);
     return d;
 }
 
@@ -413,7 +417,9 @@ int bh_run(const struct bh_blk *b)
         ok = 0;
         why = "wrong result";
     }
+    sum1 = sum0;
     for (;;) {
+        ULONG s = 0;
         conf = confirmed(t, n, &best, &second);
         if (n >= BH_MAX_REPS)
             break;
@@ -422,16 +428,20 @@ int bh_run(const struct bh_blk *b)
             if (a < 0 || (a == 0 && conf))
                 break;
         }
-        t[n++] = timed(b, count, "rep", &sum1);
-    }
-    if (b->verify) {
-        if (!b->verify(b->ctx, &sum1) && ok) {
-            ok = 0;
-            why = "wrong result";
+        t[n++] = timed(b, count, "rep", &s);
+        if (b->verify && !b->verify(b->ctx, &s)) {
+            if (ok) {
+                ok = 0;
+                why = "wrong result";
+            }
         }
-    } else if (!(b->flags & BH_NOSUM) && sum1 != sum0) {
-        ok = 0;
-        why = "the repetitions disagree";
+        if (!(b->flags & BH_NOSUM) && s != sum0) {
+            sum1 = s;
+            if (ok) {
+                ok = 0;
+                why = "the repetitions disagree";
+            }
+        }
     }
 
 done:

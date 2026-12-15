@@ -124,20 +124,49 @@ static void cop_start(UWORD *list)
     CREG(0x088) = 0;                                        /* COPJMP1 */
 }
 
-static ULONG contended(UWORD *list, bh_fn loop, ULONG units)
+static void prep_contended(UWORD *list)
 {
-    ULONG r;
     cop_start(list);
     CREG(R_DMACON) = 0x8380;                                /* SET | DMAEN | BPLEN | COPEN */
-    r = loop(units, chip);
-    CREG(R_DMACON) = 0x0180;
-    return r;
 }
 
-static ULONG ch_lores6(ULONG units, void *ctx) { (void)ctx; return contended(cop_lores6, bm_mem_read, units); }
-static ULONG ch_hires4(ULONG units, void *ctx) { (void)ctx; return contended(cop_hires4, bm_mem_read, units); }
-static ULONG ch_copper(ULONG units, void *ctx) { (void)ctx; return contended(cop_load, bm_mem_read, units); }
-static ULONG ch_wlores6(ULONG units, void *ctx) { (void)ctx; return contended(cop_lores6, bm_mem_write, units); }
+static void post_contended(void *ctx)
+{
+    (void)ctx;
+    CREG(R_DMACON) = 0x0180;
+    screen_bare(1);
+}
+
+static void prep_lores6(void *ctx) { (void)ctx; prep_contended(cop_lores6); }
+static void prep_hires4(void *ctx) { (void)ctx; prep_contended(cop_hires4); }
+static void prep_copper(void *ctx) { (void)ctx; prep_contended(cop_load); }
+
+static void prep_wlores6(void *ctx)
+{
+    ULONG *p = (ULONG *)chip, i;
+    (void)ctx;
+    for (i = 0; i < CH_READ / 4; i += 8) {
+        p[i] = 0xa55a5a5aUL;
+        p[i + 7] = 0xa55a5a5aUL;
+    }
+    prep_contended(cop_lores6);
+}
+
+static int vf_wlores6(void *ctx, ULONG *sum)
+{
+    const ULONG *p = (const ULONG *)chip;
+    ULONG i;
+    (void)ctx;
+    if (*sum != 0)
+        return 0;
+    for (i = 0; i < CH_READ / 4; i += 8)
+        if (p[i] || p[i + 7])
+            return 0;
+    return 1;
+}
+
+static ULONG ch_read(ULONG units, void *ctx)  { (void)ctx; return bm_mem_read(units, chip); }
+static ULONG ch_write(ULONG units, void *ctx) { (void)ctx; return bm_mem_write(units, chip); }
 
 /* audio_load: AUD0-3 on one silent sample at period 124, the shortest
  * every chipset plays; their interrupt requests are cleared after */
@@ -163,6 +192,7 @@ static ULONG ch_audio(ULONG units, void *ctx)
 
 /* irq_flood: the level-3 hook takes COPER, acknowledges it, counts */
 static volatile ULONG irq_count;
+static ULONG irq_last_units, irq_last_lost;
 
 static void irq_hook(ULONG pending)
 {
@@ -177,6 +207,7 @@ static ULONG ch_irq(ULONG units, void *ctx)
 {
     ULONG n0 = irq_count, c, spin, lost = 0;
     (void)ctx;
+    irq_last_units = units;
     while (units--) {
         c = irq_count;
         CREG(R_INTREQ) = 0x8010;        /* SET | COPER */
@@ -186,7 +217,14 @@ static ULONG ch_irq(ULONG units, void *ctx)
                 break;
             }
     }
+    irq_last_lost = lost;
     return irq_count - n0 + (lost << 16);
+}
+
+static int vf_irq(void *ctx, ULONG *sum)
+{
+    (void)ctx;
+    return irq_last_lost == 0 && *sum == irq_last_units;
 }
 
 /* blitter: one 64 x 256 word blit (32 KB) per unit inside the read buffer */
@@ -282,14 +320,32 @@ static ULONG ch_blit_cookie(ULONG units, void *ctx)
 #define LINE_X0 160
 #define LINE_Y0 128
 
+static void prep_blit_line(void *ctx)
+{
+    ULONG *p = (ULONG *)(chip + 2 * BLIT_W * BLIT_H);
+    ULONG i;
+    (void)ctx;
+    blit_wait();
+    for (i = 0; i < LINE_ROW * 256 / 4; i++)
+        p[i] = 0;
+}
+
+static int vf_blit_line(void *ctx, ULONG *sum)
+{
+    const ULONG *p = (const ULONG *)(chip + 2 * BLIT_W * BLIT_H);
+    ULONG s = 0, i;
+    (void)ctx;
+    for (i = 0; i < LINE_ROW * 256 / 4; i++)
+        s += p[i] * (i + 1);
+    *sum = s;
+    return s != 0;
+}
+
 static ULONG ch_blit_line(ULONG units, void *ctx)
 {
     ULONG plane = (ULONG)chip + 2 * BLIT_W * BLIT_H;        /* 10 KB in the D half */
-    ULONG *p = (ULONG *)plane, s = 0, i;
     int dy;
     (void)ctx;
-    for (i = 0; i < LINE_ROW * 256 / 4; i++)
-        p[i] = 0;
     CREG(R_DMACON) = 0x8240;
     blit_wait();
     while (units--)
@@ -315,9 +371,7 @@ static ULONG ch_blit_line(ULONG units, void *ctx)
             CREG(0x058) = (UWORD)(((LINE_DX + 1) << 6) | 2);
             blit_wait();
         }
-    for (i = 0; i < LINE_ROW * 256 / 4; i++)
-        s += p[i] * (i + 1);
-    return s;
+    return 0;
 }
 
 static ULONG ch_blit_copy(ULONG units, void *ctx)
@@ -345,7 +399,11 @@ static ULONG ch_blit_fill(ULONG units, void *ctx)
 struct ch_def {
     const char *name;
     UWORD id;
+    UWORD flags;
     bh_fn fn;
+    void (*prep)(void *);
+    void (*post)(void *);
+    int (*verify)(void *, ULONG *);
     ULONG per;
     const char *unit;
 };
@@ -353,18 +411,18 @@ struct ch_def {
 /* Plan ids share the 200-255 range with bench_system and bench_mmu: never
  * reuse or renumber one. */
 static const struct ch_def defs[] = {
-    { "chip_lores6", 203, ch_lores6,    CH_READ,                 "byte" },
-    { "chip_hires4", 204, ch_hires4,    CH_READ,                 "byte" },
-    { "copper_load", 205, ch_copper,    CH_READ,                 "byte" },
-    { "irq_flood",   206, ch_irq,       1,                       "irq"  },
-    { "blit_copy",   207, ch_blit_copy, 2UL * BLIT_W * BLIT_H,   "byte" },
-    { "blit_fill",   208, ch_blit_fill, 2UL * BLIT_W * BLIT_H,   "byte" },
-    { "blit_cpu",    209, ch_blit_cpu,  2UL * BLIT_W * BLIT_H,   "byte" },
-    { "blit_cookie", 213, ch_blit_cookie, COOKIE_BYTES,          "byte" },
-    { "blit_line",   214, ch_blit_line, (ULONG)LINE_N * (LINE_DX + 1), "pixel" },
-    { "audio_load",  215, ch_audio,     CH_READ,                 "byte" },
+    { "chip_lores6",       203, BH_KEEPDMA, ch_read,        prep_lores6,    post_contended, 0,            CH_READ,                       "byte"  },
+    { "chip_hires4",       204, BH_KEEPDMA, ch_read,        prep_hires4,    post_contended, 0,            CH_READ,                       "byte"  },
+    { "copper_load",       205, BH_KEEPDMA, ch_read,        prep_copper,    post_contended, 0,            CH_READ,                       "byte"  },
+    { "irq_flood",         206, 0,          ch_irq,         0,              0,              vf_irq,       1,                             "irq"   },
+    { "blit_copy",         207, 0,          ch_blit_copy,   0,              0,              0,            2UL * BLIT_W * BLIT_H,         "byte"  },
+    { "blit_fill",         208, 0,          ch_blit_fill,   0,              0,              0,            2UL * BLIT_W * BLIT_H,         "byte"  },
+    { "blit_cpu",          209, 0,          ch_blit_cpu,    0,              0,              0,            2UL * BLIT_W * BLIT_H,         "byte"  },
+    { "blit_cookie",       213, 0,          ch_blit_cookie, 0,              0,              0,            COOKIE_BYTES,                  "byte"  },
+    { "blit_line",         214, 0,          ch_blit_line,   prep_blit_line, 0,              vf_blit_line, (ULONG)LINE_N * (LINE_DX + 1), "pixel" },
+    { "audio_load",        215, 0,          ch_audio,       0,              0,              0,            CH_READ,                       "byte"  },
     /* last: it overwrites the read buffer with zeroes */
-    { "chip_write_lores6", 216, ch_wlores6, CH_READ,             "byte" },
+    { "chip_write_lores6", 216, BH_KEEPDMA, ch_write,       prep_wlores6,   post_contended, vf_wlores6,   CH_READ,                       "byte"  },
 };
 
 void amt_run_bench_chip(void)
@@ -381,10 +439,12 @@ void amt_run_bench_chip(void)
         b.name = d->name;
         b.tier = "chip";
         b.id = d->id;
-        b.flags = 0;
+        b.flags = d->flags;
         b.run = d->fn;
         b.ctx = 0;
-        b.verify = 0;
+        b.prep = d->prep;
+        b.post = d->post;
+        b.verify = d->verify;
         b.per = d->per;
         b.unit = d->unit;
         b.mem = "chip";

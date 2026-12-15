@@ -125,7 +125,26 @@ NOLIB void *memmove(void *dst, const void *src, size_t n)
 {
     UBYTE *d = dst;
     const UBYTE *s = src;
-    if (d <= s || d >= s + n)
+    if (d == s || !n)
+        return dst;
+    if (d < s) {
+        if ((size_t)(s - d) >= n)
+            return memcpy(dst, src, n);
+        if ((size_t)(s - d) >= 4 && !(((ULONG)d | (ULONG)s) & 1)) {
+            ULONG *dl = (ULONG *)d;
+            const ULONG *sl = (const ULONG *)s;
+            while (n >= 4) {
+                *dl++ = *sl++;
+                n -= 4;
+            }
+            d = (UBYTE *)dl;
+            s = (const UBYTE *)sl;
+        }
+        while (n--)
+            *d++ = *s++;
+        return dst;
+    }
+    if ((size_t)(d - s) >= n)
         return memcpy(dst, src, n);
     d += n;
     s += n;

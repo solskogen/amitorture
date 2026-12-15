@@ -306,6 +306,9 @@ _bm_move16:
 	dbf	d7,.i
 	subq.l	#1,d6
 	bne	.o
+	move.l	1024(a5),d0
+	move.l	1536(a5),d1
+	move.l	2044(a5),d2
 	BM_OUT
 	machine	68020
 
@@ -378,6 +381,9 @@ _bm_mem_write:
 	dbf	d7,.i
 	subq.l	#1,d6
 	bne	.o
+	move.l	(a5),d0
+	add.l	#65532,a0
+	move.l	(a0),d1
 	BM_OUT
 
 ;--- memory copy bandwidth: the first 32 KB of mem to the second, 32 KB per
@@ -744,6 +750,9 @@ _bm_fmove_p_out:			; 1234.5678 to packed, k-factor 6
 	dbf	d7,.i
 	subq.l	#1,d6
 	bne	.o
+	add.l	16(a5),d0
+	add.l	20(a5),d0
+	add.l	24(a5),d0
 	BMF_OUT
 
 _bm_fmovem:				; 8 registers out and back in

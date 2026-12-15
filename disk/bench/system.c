@@ -158,6 +158,7 @@ static void st_hook(ULONG pending)
     (void)pending;
     (void)CIAB_ICR;                         /* read: acknowledges timer A */
     CREG(R_INTREQ) = ST_INT_EXTER;
+    CREG(R_INTREQ) = ST_INT_EXTER;          /* twice: the first can be too early on a fast CPU */
 }
 
 static ULONG sy_stop_timer(ULONG units, void *mem)
@@ -252,6 +253,8 @@ void amt_run_bench_system(void)
         b.flags = d->flags;
         b.run = d->fn;
         b.ctx = amt_any_pool();
+        b.prep = 0;
+        b.post = 0;
         b.verify = 0;
         b.per = d->per;
         b.unit = d->unit;

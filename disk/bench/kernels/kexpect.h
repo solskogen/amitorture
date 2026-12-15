@@ -15,7 +15,7 @@ static const struct kexpect kexpect_k000[] = {
     {"zlib-deflate", 0xb14af591UL, 0xb14af591UL},
     {"zlib-inflate", 0x6e0dd610UL, 0x6e0dd610UL},
     {"ftgrays", 0xc5f7d9fcUL, 0xc5f7d9fcUL},
-    {"memcpy-large", 0x15938099UL, 0x15938099UL},
+    {"memcpy-large", 0x3f4bd79bUL, 0x3f4bd79bUL},
     {"aesgcm", 0x407e1b28UL, 0x407e1b28UL},
     {"chacha20poly1305", 0x9e34fe0eUL, 0x9e34fe0eUL},
     {"nfs3-project", 0x02de700bUL, 0x02de700bUL},
@@ -28,7 +28,7 @@ static const struct kexpect kexpect_k020[] = {
     {"zlib-deflate", 0x96fa083eUL, 0x96fa083eUL},
     {"zlib-inflate", 0xdc4c8450UL, 0xdc4c8450UL},
     {"ftgrays", 0x5986fd18UL, 0x5986fd18UL},
-    {"memcpy-large", 0x15938099UL, 0x15938099UL},
+    {"memcpy-large", 0x3f4bd79bUL, 0x3f4bd79bUL},
     {"aesgcm", 0xfb7c6f32UL, 0xfb7c6f32UL},
     {"chacha20poly1305", 0xf6f2de89UL, 0xf6f2de89UL},
 };

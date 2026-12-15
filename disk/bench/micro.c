@@ -96,15 +96,18 @@ struct bm_def {
 };
 
 /* expected checksums (micro_asm.s): wrong arithmetic fails the block */
-#define V_NONE  0
-#define V_ADD   1          /* d0 = 1024 per unit, d1 = 1 */
-#define V_MUL   2          /* x * a * a^-1 = x */
-#define V_DIVW  3          /* the dividend is a fixed point */
-#define V_FADD  4          /* fp0 = 1.5 + 512 per unit */
-#define V_FMUL  5          /* fp0 = 1.5 * 2 * 0.5 */
-#define V_SMC   6          /* d0 = the patched immediates, d1 = 63 per unit */
-#define V_BIG   7          /* d0 = 8192 per unit, d1 = 1 */
-#define V_CALL  8          /* d0 + d1 = 1024 per unit */
+#define V_NONE   0
+#define V_ADD    1         /* d0 = 1024 per unit, d1 = 1 */
+#define V_MUL    2         /* x * a * a^-1 = x */
+#define V_DIVW   3         /* the dividend is a fixed point */
+#define V_FADD   4         /* fp0 = 1.5 + 512 per unit */
+#define V_FMUL   5         /* fp0 = 1.5 * 2 * 0.5 */
+#define V_SMC    6         /* d0 = the patched immediates, d1 = 63 per unit */
+#define V_BIG    7         /* d0 = 8192 per unit, d1 = 1 */
+#define V_CALL   8         /* d0 + d1 = 1024 per unit */
+#define V_MOVE16 9         /* 1024-byte aligned copy verified after run */
+#define V_MEMWR  10        /* 64 KB zero-fill verified against pre-stamped sentinels */
+#define V_FMOVEP 11        /* packed decimal +1.23457E+03 at 16(mem) */
 
 /* Plan ids are part of the baseline format: never reuse or renumber one.
  * Retired: 11 movec_vbr, 22 pmove_tc, 24 movec_pcr, 48 fsave_frestore. */
@@ -129,14 +132,14 @@ static const struct bm_def defs[] = {
     { "cas2",          19, M_020 | M_RMW | M_NO060, bm_cas2, V_NONE },
     { "chk2",          20, M_020 | M_NO060,         bm_chk2, V_NONE },
     { "pack_unpk",     21, M_020,                   bm_pack_unpk, V_NONE },
-    { "move16",        23, M_040,                   bm_move16, V_NONE },
+    { "move16",        23, M_040,                   bm_move16, V_MOVE16 },
     { "mem_read_chip", 25, M_CHIP,                  bm_mem_read, V_NONE },
     { "mem_read_fast", 26, M_FAST,                  bm_mem_read, V_NONE },
     { "mem_read_rom",  27, M_ROM,                   bm_mem_read, V_NONE },
     { "mem_copy_chip", 30, M_CHIP | M_COPY,         bm_mem_copy, V_NONE },
     { "mem_copy_fast", 31, M_FAST | M_COPY,         bm_mem_copy, V_NONE },
-    { "mem_write_chip",28, M_CHIP | M_WRITE,        bm_mem_write, V_NONE },
-    { "mem_write_fast",29, M_FAST | M_WRITE,        bm_mem_write, V_NONE },
+    { "mem_write_chip",28, M_CHIP | M_WRITE,        bm_mem_write, V_MEMWR },
+    { "mem_write_fast",29, M_FAST | M_WRITE,        bm_mem_write, V_MEMWR },
     { "fadd",          32, M_FPU,                   bm_fadd, V_FADD },
     { "fmul",          33, M_FPU,                   bm_fmul, V_FMUL },
     { "fdiv",          34, M_FPU,                   bm_fdiv, V_NONE },
@@ -151,7 +154,7 @@ static const struct bm_def defs[] = {
     { "flogn",         43, M_FPU | M_FPSP,          bm_flogn, V_NONE },
     { "fmovecr",       44, M_FPU | M_FPSP,          bm_fmovecr, V_NONE },
     { "fmove_p_in",    45, M_FPU | M_FPSP,          bm_fmove_p_in, V_NONE },
-    { "fmove_p_out",   46, M_FPU | M_FPSP,          bm_fmove_p_out, V_NONE },
+    { "fmove_p_out",   46, M_FPU | M_FPSP,          bm_fmove_p_out, V_FMOVEP },
     { "fmovem",        47, M_FPU,                   bm_fmovem, V_NONE },
     { "unaligned_l",   49, M_020,                   bm_unaligned_l, V_NONE },
     { "dispatch",      50, 0,                       bm_dispatch, V_NONE },
@@ -251,10 +254,41 @@ static ULONG nocache(ULONG units, void *mem)
     return r;
 }
 
+static void fill(ULONG *p, ULONG bytes, ULONG seed)
+{
+    ULONG i;
+    for (i = 0; i < bytes / 4; i++)
+        p[i] = seed += 0x9e3779b9UL;
+}
+
+static void prep_move16(void *ctx)
+{
+    ULONG *p = (ULONG *)ctx, i;
+    fill(p, 1024, 0x12345678UL);
+    for (i = 0; i < 256; i++)
+        p[256 + i] = 0;
+}
+
+static void prep_mem_write(void *ctx)
+{
+    ULONG *p = (ULONG *)ctx, i;
+    for (i = 0; i < BM_READ_BYTES / 4; i += 8) {
+        p[i] = 0xa55a5a5aUL;
+        p[i + 7] = 0xa55a5a5aUL;
+    }
+}
+
+static void prep_fmove_p_out(void *ctx)
+{
+    ULONG *p = (ULONG *)ctx;
+    p[4] = 0xffffffffUL;
+    p[5] = 0xffffffffUL;
+    p[6] = 0xffffffffUL;
+}
+
 static int check(void *ctx, ULONG *sum)
 {
     ULONG want;
-    (void)ctx;
     switch (cur->check) {
     case V_ADD:  want = cur_count * 1024 + 1; break;
     case V_BIG:  want = cur_count * 8192 + 1; break;
@@ -272,16 +306,34 @@ static int check(void *ctx, ULONG *sum)
                                : cur_count / 2 * (cur_count + 1);
         want += 63 * cur_count;
         break;
+    case V_MOVE16: {
+        const ULONG *src = (const ULONG *)ctx, *dst = src + 256;
+        ULONG i;
+        for (i = 0; i < 256; i++)
+            if (dst[i] != src[i])
+                return 0;
+        want = dst[0] + dst[128] + dst[255];
+        break;
+    }
+    case V_MEMWR: {
+        const ULONG *p = (const ULONG *)ctx;
+        ULONG i;
+        for (i = 0; i < BM_READ_BYTES / 4; i += 8)
+            if (p[i] || p[i + 7])
+                return 0;
+        want = 0;
+        break;
+    }
+    case V_FMOVEP: {
+        const ULONG *p = (const ULONG *)ctx;
+        if (p[4] != 0x00030001UL || p[5] != 0x23457000UL || p[6] != 0)
+            return 0;
+        want = 0x3fc00000UL + F_REST + 0x00030001UL + 0x23457000UL;
+        break;
+    }
     default:     return 1;
     }
     return *sum == want;
-}
-
-static void fill(ULONG *p, ULONG bytes, ULONG seed)
-{
-    ULONG i;
-    for (i = 0; i < bytes / 4; i++)
-        p[i] = seed += 0x9e3779b9UL;
 }
 
 static const char *pool_kind(void)
@@ -315,11 +367,19 @@ void amt_run_bench_micro(void)
         b.flags = (d->flags & M_NOSUM) ? BH_NOSUM : 0;
         b.run = d->fn;
         b.ctx = any;
+        b.prep = 0;
+        b.post = 0;
         b.verify = 0;
         if (d->check || (d->flags & M_NOICACHE)) {
             cur = d;
             b.run = (d->flags & M_NOICACHE) ? nocache : counted;
             b.verify = d->check ? check : 0;
+            if (d->check == V_MOVE16)
+                b.prep = prep_move16;
+            else if (d->check == V_MEMWR)
+                b.prep = prep_mem_write;
+            else if (d->check == V_FMOVEP)
+                b.prep = prep_fmove_p_out;
         }
         b.per = per_unit(d);
         b.unit = (d->flags & (M_CHIP | M_FAST | M_ROM | M_SLOW)) ? "byte" : "insn";

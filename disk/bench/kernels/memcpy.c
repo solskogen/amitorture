@@ -26,6 +26,7 @@ static const ULONG SIZES[] = {200, 256, 384, 512, 1024, 2048, 4096};
 #define NSIZES (sizeof(SIZES) / sizeof(SIZES[0]))
 
 static UBYTE *buf;
+static ULONG piece_check;
 
 static void memcpy_teardown(void *state) {
     (void)state;
@@ -58,26 +59,41 @@ static const void *memcpy_run(void *state) {
     const volatile ULONG *vsizes = SIZES;
     volatile ULONG whole = HALF;
     UBYTE *src = state, *dst = src + HALF;
-    ULONG r, off, i;
+    ULONG r, off, i, h = 0;
 
     for (r = 0; r < REPS; r++) {
         for (off = 0, i = 0; off < HALF; i = (i + 1) % NSIZES) {
             ULONG n = vsizes[i];
             if (n > HALF - off)
                 n = HALF - off;
+            dst[off] ^= 0xff;
+            dst[off + n - 1] ^= 0xff;
             memcpy(dst + off, src + off, n);
+            h = (h << 5) - h + dst[off] + ((ULONG)dst[off + n - 1] << 8);
             off += n;
         }
         memcpy(dst, src, whole);
     }
+    piece_check = h;
     return dst;
 }
 
 static bool memcpy_verify(void *state, const void *result, ULONG *check) {
-    (void)state;
+    const UBYTE *src = state;
+    ULONG r, off, i, expect = 0;
     if (memcmp(result, state, HALF))
         return false;
-    *check = checksum(0, result, HALF);
+    for (r = 0; r < REPS; r++)
+        for (off = 0, i = 0; off < HALF; i = (i + 1) % NSIZES) {
+            ULONG n = SIZES[i];
+            if (n > HALF - off)
+                n = HALF - off;
+            expect = (expect << 5) - expect + src[off] + ((ULONG)src[off + n - 1] << 8);
+            off += n;
+        }
+    if (piece_check != expect)
+        return false;
+    *check = checksum(piece_check, result, HALF);
     return true;
 }
 

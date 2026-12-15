@@ -47,12 +47,13 @@ int main(void)
             continue;
         }
         mark = kset.arena_mark();
-        result = b->run(state);
         kset.arena_release(mark);
+        result = b->run(state);
         if (!result || !b->verify(state, result, &check)) {
             fprintf(stderr, "%s: failed\n", b->name);
             rc = 1;
         }
+        kset.arena_release(mark);
         printf("%s %08lx\n", b->name, (unsigned long)check);
         if (b->teardown)
             b->teardown(state);

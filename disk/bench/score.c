@@ -25,40 +25,93 @@ static U64 rate(const char *name, const char *kset, int *st)
     return ops / best * amt_cck_hz() + ops % best * amt_cck_hz() / best;
 }
 
+/* harmonic mean 2*a*b / (a+b) without 64-bit overflow */
+static U64 harmonic(U64 a, U64 b)
+{
+    int sh = 0;
+    U64 d, n, q;
+    if (a > b) {
+        U64 t = a;
+        a = b;
+        b = t;
+    }
+    while (a > 0x7fffffffULL) {
+        a >>= 1;
+        b >>= 1;
+        sh++;
+    }
+    if (b > 0xffffffffffffffffULL - a)
+        return (2 * a - 1) << sh;
+    d = a + b;
+    n = 2 * a * a;
+    q = n / d;
+    if (q * d < n)
+        q++;
+    return (2 * a - q) << sh;
+}
+
 /* tenths of a ns per operation, 0 if there is none */
 static ULONG ns10(const char *name)
 {
     ULONG n, best, per, hz;
-    U64 ops;
+    U64 ops, t10;
     int st = bh_result(name, 0, &n, &best, &per);
     if ((st != 1 && st != 2) || !n || !per)
         return 0;
     ops = (U64)per * n;
     hz = amt_cck_hz();
-    return (ULONG)(((U64)(best / hz) * 10000000000ULL + (U64)(best % hz) * 10000000000ULL / hz) / ops);
+    t10 = (U64)(best / hz) * 10000000000ULL + (U64)(best % hz) * 10000000000ULL / hz;
+    return (ULONG)((t10 + ops / 2) / ops);
+}
+
+#define LINE_CAP 80
+
+struct linebuf {
+    char *p;
+    char *end;
+};
+
+static void lb_init(struct linebuf *b, char *buf, unsigned cap)
+{
+    b->p = buf;
+    b->end = buf + cap - 1;
+    *b->p = 0;
+}
+
+static void lb_ch(struct linebuf *b, char c)
+{
+    if (b->p < b->end) {
+        *b->p++ = c;
+        *b->p = 0;
+    }
+}
+
+static void lb_str(struct linebuf *b, const char *s)
+{
+    while (*s && b->p < b->end)
+        *b->p++ = *s++;
+    *b->p = 0;
+}
+
+static void lb_u(struct linebuf *b, ULONG v)
+{
+    char tmp[12];
+    amt_utoa(tmp, v);
+    lb_str(b, tmp);
 }
 
 /* v / 100 with two decimals, v / 10 with one */
-static char *fix(char *d, ULONG v, int dec)
+static void lb_fix(struct linebuf *b, ULONG v, int dec)
 {
     ULONG s = dec == 2 ? 100 : 10, f = v % s;
-    d = amt_utoa(d, v / s);
-    *d++ = '.';
+    lb_u(b, v / s);
+    lb_ch(b, '.');
     if (dec == 2)
-        *d++ = (char)('0' + f / 10);
-    *d++ = (char)('0' + f % 10);
-    *d = 0;
-    return d;
-}
-static char *str(char *d, const char *s)
-{
-    while (*s)
-        *d++ = *s++;
-    *d = 0;
-    return d;
+        lb_ch(b, (char)('0' + f / 10));
+    lb_ch(b, (char)('0' + f % 10));
 }
 
-static char l0[48], l1[48], l2[48], l3[48];
+static char l0[LINE_CAP], l1[LINE_CAP], l2[LINE_CAP], l3[LINE_CAP];
 
 void amt_run_bench_score(void)
 {
@@ -70,7 +123,7 @@ void amt_run_bench_score(void)
     static const char *const memn[3] = { "mem_read_chip", "mem_read_fast", "mem_read_rom" };
     static const char *const memk[3] = { "chip_mbs_x100", "fast_mbs_x100", "rom_mbs_x100" };
     static const char *const meml[3] = { " chip ", " fast ", " rom " };
-    char *p;
+    struct linebuf lb;
 
     dh = rate("dhrystone", kset, &st);
     if (!dh) {
@@ -82,7 +135,7 @@ void amt_run_bench_score(void)
     fa = rate("fadd", 0, &sa);
     fm = rate("fmul", 0, &sm);
     if (fa && fm)
-        fmops = (ULONG)(2 * fa * fm / (fa + fm) / 10000);
+        fmops = (ULONG)(harmonic(fa, fm) / 10000);
     for (i = 0; i < 3; i++) {
         r = rate(memn[i], 0, &st);
         mbs[i] = (ULONG)(r / 10000);
@@ -97,7 +150,7 @@ void amt_run_bench_score(void)
         pt = ns10("mmu_plpa");
     have_hit = off && hit;
     if (have_hit)
-        hit_pct = ((long)hit - (long)off) * 1000 / (long)off;
+        hit_pct = (long)(((long long)hit - (long long)off) * 1000 / (long long)off);
 
     json_begin("bench");
     json_str("ev", "score");
@@ -122,43 +175,72 @@ void amt_run_bench_score(void)
         json_int("mmu_ptest_ns_x10", (long)pt);
     json_end();
 
-    p = str(l0, "DMIPS ");
-    p = dmips ? fix(p, dmips, 2) : str(p, "?");
-    p = str(p, "  FPU Mops ");
-    if (fmops)
-        fix(p, fmops, 2);
+    lb_init(&lb, l0, sizeof l0);
+    lb_str(&lb, "DMIPS ");
+    if (dmips)
+        lb_fix(&lb, dmips, 2);
     else
-        str(p, AMT_FPU() == AMT_FPU_NONE ? "none" : "?");
-    p = str(l1, "read MB/s");
+        lb_str(&lb, "?");
+    lb_str(&lb, "  FPU Mops ");
+    if (fmops)
+        lb_fix(&lb, fmops, 2);
+    else
+        lb_str(&lb, AMT_FPU() == AMT_FPU_NONE ? "none" : "?");
+
+    lb_init(&lb, l1, sizeof l1);
+    lb_str(&lb, "read MB/s");
     for (i = 0; i < 3; i++) {
-        p = str(p, meml[i]);
-        p = mbs[i] ? fix(p, mbs[i] / 10, 1) : str(p, i == 1 && amt_any_pool_on_chip_bus() ? "-" : "?");
+        lb_str(&lb, meml[i]);
+        if (mbs[i])
+            lb_fix(&lb, mbs[i] / 10, 1);
+        else
+            lb_str(&lb, i == 1 && amt_any_pool_on_chip_bus() ? "-" : "?");
     }
+
     if (!off) {
-        str(l2, "MMU none or skipped");
+        lb_init(&lb, l2, sizeof l2);
+        lb_str(&lb, "MMU none or skipped");
         l3[0] = 0;
     } else {
-        p = str(l2, "MMU hit ");
+        lb_init(&lb, l2, sizeof l2);
+        lb_str(&lb, "MMU hit ");
         if (have_hit) {
+            ULONG ah;
             if (hit_pct < 0) {
-                *p++ = '-';
-                hit_pct = -hit_pct;
-            } else
-                *p++ = '+';
-            p = fix(p, (ULONG)hit_pct, 1);
-            p = str(p, "%");
+                lb_ch(&lb, '-');
+                ah = (ULONG)(-(hit_pct + 1)) + 1;
+            } else {
+                lb_ch(&lb, '+');
+                ah = (ULONG)hit_pct;
+            }
+            lb_fix(&lb, ah, 1);
+            lb_str(&lb, "%");
         } else
-            p = str(p, "?");
-        p = str(p, " miss ");
-        p = walk > hit && hit ? amt_utoa(p, (walk - hit + 5) / 10) : str(p, "?");
-        p = str(p, "ns fault ");
-        p = flt ? fix(p, (flt + 500) / 1000, 1) : str(p, "?");
-        str(p, "us");
-        p = str(l3, "    pflusha ");
-        p = pfa ? amt_utoa(p, (pfa + 5) / 10) : str(p, "?");
-        p = str(p, "ns ptest ");
-        p = pt ? amt_utoa(p, (pt + 5) / 10) : str(p, "?");
-        str(p, "ns");
+            lb_str(&lb, "?");
+        lb_str(&lb, " miss ");
+        if (walk > hit && hit)
+            lb_u(&lb, (walk - hit + 5) / 10);
+        else
+            lb_str(&lb, "?");
+        lb_str(&lb, "ns fault ");
+        if (flt)
+            lb_fix(&lb, (flt + 500) / 1000, 1);
+        else
+            lb_str(&lb, "?");
+        lb_str(&lb, "us");
+
+        lb_init(&lb, l3, sizeof l3);
+        lb_str(&lb, "    pflusha ");
+        if (pfa)
+            lb_u(&lb, (pfa + 5) / 10);
+        else
+            lb_str(&lb, "?");
+        lb_str(&lb, "ns ptest ");
+        if (pt)
+            lb_u(&lb, (pt + 5) / 10);
+        else
+            lb_str(&lb, "?");
+        lb_str(&lb, "ns");
     }
     screen_bench(0, l0, 0, 0);
     screen_bench(1, l1, 0, 0);

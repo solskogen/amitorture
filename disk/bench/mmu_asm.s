@@ -6,7 +6,7 @@
 	opt	o-
 
 	xdef	_bmm_fam,_bmm_tc,_bmm_tt,_bmm_crp,_bmm_root,_bmm_orig
-	xdef	_bmm_fdesc,_bmm_finv,_bmm_fval,_bmm_fva,_bmm_fexp,_bmm_old2
+	xdef	_bmm_fdesc,_bmm_finv,_bmm_fval,_bmm_fva,_bmm_fexp,_bmm_old2,_bmm_faults
 	xdef	_bmm_save,_bmm_setup,_bmm_restore
 	xdef	_bmm_read,_bmm_fault,_bmm_pflusha,_bmm_ptest,_bmm_berr
 	xdef	_bmm_keep,_bmm_on_c,_bmm_off_c
@@ -24,10 +24,12 @@ _bmm_finv:	dc.l	0		; its invalid value
 _bmm_fval:	dc.l	0		; its valid value
 _bmm_fva:	dc.l	0		; fault page logical address
 _bmm_old2:	dc.l	0		; previous bus error handler
+_bmm_faults:	dc.l	0		; handled bus errors in bmm_fault
 ; original registers: 0 tc, 4 crp hi, 8 crp lo, 12 srp hi, 16 srp lo,
 ; 20 tt0/dtt0, 24 tt1/dtt1, 28 urp, 32 srp40, 36 dfc, 40 cacr
 _bmm_orig:	ds.l	11
 bmm_zero:	dc.l	0
+bmm_psr:	dc.w	0		; 030 MMUSR/PSR readback
 
 	section	.text,code
 
@@ -266,6 +268,7 @@ _bmm_berr:
 	tst.w	_bmm_fexp
 	beq.s	.chain
 	move.l	a0,-(sp)
+	addq.l	#1,_bmm_faults
 	move.l	_bmm_fdesc,a0
 	move.l	_bmm_fval,(a0)
 	cmp.w	#3,_bmm_fam
@@ -310,7 +313,8 @@ _bmm_pflusha:
 	BM_OUT
 
 ; ULONG bmm_ptest(ULONG count, ULONG la): 16 address lookups per count, MMU
-; on: 030 PTESTR #5,(a3),#7 (a full walk), 040 PTESTR (a3), 060 PLPAR (a3)
+; on: 030 PTESTR #5,(a3),#7 (a full walk), 040 PTESTR (a3), 060 PLPAR (a3).
+; Returns 030 PSR (16-bit), 040 MMUSR (32-bit), or 060 physical address (a3).
 _bmm_ptest:
 	BM_IN
 	bsr	bmm_onk
@@ -319,19 +323,29 @@ _bmm_ptest:
 	cmp.w	#4,_bmm_fam
 	beq.w	.t4
 	bhi.w	.t6
+	lea	bmm_zero,a0
+	dc.w	$f010,$6000		; pmove (a0),psr (clear before test)
 .t3:	rept	16
 	move.l	a4,a3
 	dc.w	$f013,$9e15		; ptestr #5,(a3),#7
 	endr
 	subq.l	#1,d6
 	bne.s	.t3
+	lea	bmm_psr,a0
+	dc.w	$f010,$6200		; pmove psr,(a0)
+	moveq	#0,d2
+	move.w	bmm_psr,d2
 	bra.w	.tx
-.t4:	rept	16
+.t4:	moveq	#0,d0
+	dc.w	$4e7b,$0805		; movec d0,mmusr (clear before test)
+.t4l:	rept	16
 	move.l	a4,a3
 	dc.w	$f56b			; ptestr (a3)
 	endr
 	subq.l	#1,d6
-	bne.s	.t4
+	bne.s	.t4l
+	dc.w	$4e7a,$0805		; movec mmusr,d0
+	move.l	d0,d2
 	bra.w	.tx
 .t6:	rept	16
 	move.l	a4,a3
@@ -339,7 +353,7 @@ _bmm_ptest:
 	endr
 	subq.l	#1,d6
 	bne.s	.t6
-.tx:	move.l	a3,d2
-	bsr	bmm_offk
+	move.l	a3,d2
+.tx:	bsr	bmm_offk
 	move.l	d2,d0
 	BM_OUT

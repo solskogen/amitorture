@@ -9,7 +9,7 @@ the inputs in ksize.h (see docs/BENCH.md).
 SET.o is a partially linked kernel set from disk/bench/kernels.mk. It is
 linked into a hunk executable, loaded flat at 0x1000 and its kset_api is
 driven exactly like the bench harness does: setup, run (N loops, arena
-released after each), verify, teardown. Checksums are compared with
+released before each), verify, arena release, teardown. Checksums are compared with
 kexpect.h (tools/kset_expect.py). Musashi's FPU ignores the FPCR rounding
 precision, so k020f's float kernels give the "wide" checksum there.
 """
@@ -167,12 +167,13 @@ def run_set(obj, cpu, loops, ram_kib):
             cyc = []
             res = 0
             for _ in range(loops):
+                s.call(release, m1)
                 res, c = s.call(run, state)
                 cyc.append(c)
-                s.call(release, m1)
             chk_addr = s.stack_top - STACK // 2
             s.mem.w32(chk_addr, 0)
             ok, c_verify = s.call(verify, state, res, chk_addr)
+            s.call(release, m1)
             rec.update({
                 "ok": bool(ok & 0xFF), "check": f"{s.r32(chk_addr):08x}",
                 "cycles": cyc, "setup_cycles": c_setup, "verify_cycles": c_verify,

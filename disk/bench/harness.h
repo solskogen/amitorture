@@ -21,10 +21,11 @@
 
 typedef ULONG (*bh_fn)(ULONG count, void *ctx);
 
-#define BH_NOSUM  0x0001   /* the result reads hardware that changes: not compared */
-#define BH_FIXED  0x0002   /* its own schedule: count 1, one run, no sizing or warm-up */
-#define BH_FRAME  0x0004   /* one count = one frame: the host measures its cost per emulated second */
-#define BH_HOST   0x0008   /* only the host's clock says anything: skipped without a host */
+#define BH_NOSUM   0x0001  /* the result reads hardware that changes: not compared */
+#define BH_FIXED   0x0002  /* its own schedule: count 1, one run, no sizing or warm-up */
+#define BH_FRAME   0x0004  /* one count = one frame: the host measures its cost per emulated second */
+#define BH_HOST    0x0008  /* only the host's clock says anything: skipped without a host */
+#define BH_KEEPDMA 0x0010  /* prep enables its own display/copper DMA: harness leaves DMACON alone */
 
 struct bh_blk {
     const char *name;      /* "blk" in records */
@@ -33,9 +34,15 @@ struct bh_blk {
     UWORD flags;           /* BH_* */
     bh_fn run;
     void *ctx;
-    /* optional: called after the first and the last repetition with the
-     * checksum run() returned; checks the work (1 = right) and may replace
-     * the checksum. NULL: the checksums of all repetitions must agree. */
+    /* optional: called before each timed run (before wait_frame, outside
+     * both guest and host timing) to prepare external buffers or DMA. */
+    void (*prep)(void *ctx);
+    /* optional: called after each timed run (after the run record, outside
+     * timing) to tear down state set up by prep. */
+    void (*post)(void *ctx);
+    /* optional: called after each timed repetition with the checksum
+     * run() returned; checks the work (1 = right) and may replace the
+     * checksum. Every repetition's checksum must also agree unless BH_NOSUM. */
     int (*verify)(void *ctx, ULONG *sum);
     ULONG per;             /* operations per count (for rates) */
     const char *unit;      /* what an operation is */

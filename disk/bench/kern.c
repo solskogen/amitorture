@@ -22,7 +22,7 @@ struct Bench {
     void (*teardown)(void *state);
 };
 
-#define KN_ARENA (160UL * 1024)   /* the largest kernel needs about 100 KB */
+#define KN_ARENA (128UL * 1024)   /* the largest kernel needs ~101 KB */
 AMT_MODULE(bench_kernels, 41, AMT_PH_BARE, AMT_MF_LONG, 0, KN_ARENA);
 
 extern const struct kset_api k000_kset, k020_kset, k020f_kset, k020s_kset;
@@ -93,10 +93,12 @@ static int same(const char *a, const char *b)
 /* (ULONG) of a non-negative IEEE double, without floating point */
 static ULONG dtoul(const double *d)
 {
-    const ULONG *w = (const ULONG *)d;
-    int e = (int)((w[0] >> 20) & 0x7ff) - 1023;
-    ULONG hi = (w[0] & 0xfffff) | 0x100000, lo = w[1];
-    if ((w[0] & 0x80000000UL) || e < 0)
+    const UBYTE *b = (const UBYTE *)d;
+    ULONG w0 = ((ULONG)b[0] << 24) | ((ULONG)b[1] << 16) | ((ULONG)b[2] << 8) | b[3];
+    ULONG w1 = ((ULONG)b[4] << 24) | ((ULONG)b[5] << 16) | ((ULONG)b[6] << 8) | b[7];
+    int e = (int)((w0 >> 20) & 0x7ff) - 1023;
+    ULONG hi = (w0 & 0xfffff) | 0x100000, lo = w1;
+    if ((w0 & 0x80000000UL) || e < 0)
         return 0;
     if (e > 31)
         return 0xffffffffUL;
@@ -132,6 +134,8 @@ static void run_set(const struct kn_set *s)
         blk.flags = 0;
         blk.run = kn_run;
         blk.ctx = &c;
+        blk.prep = 0;
+        blk.post = 0;
         blk.verify = kn_verify;
         blk.per = dtoul(&b->per_loop);
         blk.unit = b->unit;

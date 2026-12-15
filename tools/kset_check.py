@@ -33,9 +33,12 @@ for _c in CC:
 M68000.add("dbra")
 
 # Word-only on the 68000 (the .l forms are 68020+).
-WORD_ONLY = {"muls", "mulu", "divs", "divu", "link"}
+WORD_ONLY = {"muls", "mulu", "divs", "divu", "link", "chk"}
+# 32-bit branch displacements (.l) are 68020+ only.
+BRANCH_NO_L = {"bra", "bsr"} | {"b" + _c for _c in CC}
 
 INT_060_FORBIDDEN = {"movep", "cas2", "chk2", "cmp2"}
+INT_040_ONLY = {"move16", "cpushl", "cpushp", "cpusha", "cinvl", "cinvp", "cinva"}
 FPU_FORBIDDEN = {
     # transcendentals and friends, emulated on both the 040 and 060
     "facos", "fasin", "fatan", "fatanh", "fcos", "fcosh", "fetox", "fetoxm1",
@@ -43,9 +46,13 @@ FPU_FORBIDDEN = {
     "flognp1", "fmod", "frem", "fscale", "fsgldiv", "fsglmul", "fsin",
     "fsincos", "fsinh", "ftan", "ftanh", "ftentox", "ftwotox", "fmovecr",
 }
+FPU_040_ONLY = {
+    # 68040/060-only single/double rounded forms: illegal on 68881/68882
+    "fsadd", "fssub", "fsmul", "fsdiv", "fsabs", "fsneg", "fsmove", "fssqrt",
+    "fdadd", "fdsub", "fdmul", "fddiv", "fdabs", "fdneg", "fdmove", "fdsqrt",
+}
 FPU_FORBIDDEN_PREFIX = ("fs", "fdb", "ftrap")   # FScc, FDBcc, FTRAPcc (060)
-FPU_ALLOWED_FS = {"fsub", "fsqrt", "fsadd", "fssub", "fsmul", "fsdiv",
-                  "fsabs", "fsneg", "fsmove", "fssqrt", "fsave"}
+FPU_ALLOWED_FS = {"fsub", "fsqrt", "fsave"}
 
 SETS = ("k000", "k020", "k020f", "k020s")
 
@@ -74,6 +81,8 @@ def problems(text, kset):
                 bad("not a 68000 instruction")
             elif mnem in WORD_ONLY and size not in ("", "w"):
                 bad("68020+ form")
+            elif mnem in BRANCH_NO_L and size == "l":
+                bad("68020+ 32-bit branch")
             elif mnem == "ext" and size == "b":
                 bad("68020+ form")
             elif "[" in args or re.search(r"\*\s*[248]", args):
@@ -81,6 +90,8 @@ def problems(text, kset):
             continue
         if mnem in INT_060_FORBIDDEN:
             bad("not implemented on the 68060")
+        elif mnem in INT_040_ONLY:
+            bad("68040/060-only instruction (illegal on 68020/68030)")
         elif mnem in ("muls", "mulu") and size == "l" and ":" in args:
             bad("64-bit multiply, not implemented on the 68060")
         elif mnem in ("divs", "divu") and size == "l" and ":" in args:
@@ -88,6 +99,8 @@ def problems(text, kset):
         elif mnem.startswith("f"):
             if kset != "k020f":
                 bad("FPU instruction in an integer set")
+            elif mnem in FPU_040_ONLY:
+                bad("68040/060-only FPU instruction (illegal on 68881/68882)")
             elif mnem in FPU_FORBIDDEN:
                 bad("emulated on the 68040/68060")
             elif mnem.startswith(FPU_FORBIDDEN_PREFIX) and mnem not in FPU_ALLOWED_FS:
