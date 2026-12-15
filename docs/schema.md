@@ -89,7 +89,7 @@ finding (the runner reports it as `probe_mismatch`).
 | `kick` | "ver.rev" | Kickstart (exec) version and SoftVer |
 | `rom_base` | hex | where the ROM is mapped |
 | `mem` | [object] | exec's memory list: `{"name", "lower", "upper", "attr" (hex MEMF_ flags), "free" (bytes)}` |
-| `boards` | [object] | autoconfig boards from expansion.library: `{"man", "prod", "addr" (hex), "size"}` |
+| `boards` | [object] | autoconfig boards from expansion.library: `{"man", "prod", "addr" (hex), "size", "flags"}` |
 
 Example (abbreviated):
 
@@ -540,7 +540,7 @@ The guest asks the host for something it can't do itself (CONTRACT §13):
 ```
 {"v":1,"seq":16,"t":"request","id":8,"what":"audio_mark","tag":"tone440","args":{"edge":"start"}} *xxxxxxxx
 ```
-`id` counts up per boot. `what` is screenshot | audio_mark | key | mouse | joy | cd32pad | wait. `args` is optional.
+`id` counts up per boot. `what` is screenshot | audio_mark | key | mouse | joy | cd32pad | wait | pcmcia | pacing | bench_longer | bench_more. `args` is optional.
 The guest then waits for the host to write `id` into the mailbox's `host_ack` field (offset 44).
 
 For every request it takes (from either transport, the first copy to arrive), the runner writes a **host record**.

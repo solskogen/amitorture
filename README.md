@@ -91,8 +91,8 @@ python3 -m amitorture check    --amiberry /path/to/new/amiberry --baseline mybas
 `python3 -m amitorture matrix --matrix NAME` lists the entries; `--config PATTERN` runs only some of them, and
 `--adf PATH` runs one disk instead of the set.
 
-Add `--warp auto` to accelerate the CPU/FPU/MMU disks (not on JIT entries, where warp is slower) while keeping
-all other disks, including audio, input and RTC tests, normally paced. No tests are removed. `--warp off`
+Add `--warp auto` to accelerate the `cpu` disk (CPU, MMU and dispatch; not FPU, and not on JIT entries, where
+warp is slower) while keeping all other disks, including FPU, audio, input and RTC tests, normally paced. No tests are removed. `--warp off`
 (the default) uses normal pacing everywhere; `--warp on` is an experimental forced mode, not a
 correctness-equivalent run. Some timing-observation cases already vary between `pass` and `untestable` at
 normal speed, so full-suite verdict equivalence is not yet established; see
@@ -172,4 +172,4 @@ shows as `xfail`, and as `fixed` once a build no longer has the bug. Local evide
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE); [COPYING.md](COPYING.md) notes the one derived data file. No ROM images are included.
+MIT, see [LICENSE](LICENSE); [COPYING.md](COPYING.md) covers derived data (`runner/amitorture/romdb.json`, GPL-3.0) and the bundled third-party bench kernels (`disk/bench/kernels/third_party/LICENSE.md`). No ROM images are included.

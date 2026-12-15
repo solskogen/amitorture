@@ -44,7 +44,8 @@ Notes:
 - **FPU on a 68000/010:** the F-line `$F200-$F3FF` handlers are copied from op_smalltbl_3 (the 68020 table).
   Amiberry refuses an FPU on 68000/010 in compatible/CE mode (fixup_cpu).
 - **Unimplemented opcodes:** opcodes with `unimpclev` at or below the CPU level become `op_illg_1`. On the 68060
-  with `cpu_no_unimplemented=false`, the integer instructions the 060 lacks become `op_unimpl_1` (vector 61).
+  with `cpu_no_unimplemented=true` (hardware-strict), the integer instructions the 060 lacks become `op_unimpl_1`
+  (vector 61); with `cpu_no_unimplemented=false` (compat), Amiberry emulates them.
 - **`cpu_data_cache`** needs `cpu_compatible`, no JIT and a 68030+. Otherwise fixup_cpu clears it.
 
 ## 2. Which handler executes an opcode
@@ -98,6 +99,20 @@ keys `op`, `opcode`, `opc`, `insn`, `iw`, `words`, `opcodes`, `code`, `instr`, `
 | blitter | blitter.cpp | `do_blitter`, `blitter_handler`, `blitter_dofast` (immediate), `blitter_end`, `blitter_interrupt` |
 | fpu | fpp.cpp + fpp_native.cpp (native, host double) or fpp_softfloat.cpp (`fpu_softfloat=true`); JIT: jit/<arch>/compemu_fpp_<arch>.cpp | `fpuop_arithmetic`, `fpuop_save`, `fpuop_restore`, `fpsr_set_exception`; native `fp_to_exten`/`fp_from_exten`; softfloat `to_exten` |
 | timing | newcpu.cpp, custom.cpp | `update_68k_cycles` (cycle unit), `do_cycles_ce`, `do_cycles_ce020` |
+| display | custom.cpp, drawing.cpp, linetoscr_ecs_shres.cpp | `BPLCON0`, `DIWSTRT`, `BEAMCON0`, `fetch32_bpl`, `CLXCON`, `CLXDAT`, `generate_sprites`, `update_bplcon1`, `denise_collide_sprites`, `denise_update_reg_queued`, `flush_fast_rga` |
+| copper | custom.cpp | `process_copper`, `generate_copper`, `test_copper_dangerous`, `COPJMP`, `COPCON`, `immediate_copper` |
+| paula | audio.cpp, disk.cpp | `audio_state_machine`, `AUDxDAT`, `AUDxPER`, `audio_hsync`; `DSKLEN`, `DSKSYNC`, `doreaddma`, `disk_dmafinished`, `DISK_update` |
+| input | inputdevice.cpp, cia.cpp | `inputdevice_do_keyboard`, `JOY0DAT`, `POTGO`, `getjoystate`, `setmousestate`; `ReadCIAA` |
+| rtg | gfxboard.cpp, 86box/video/vid_cl54xx.cpp, vid_s3.cpp, vid_s3_virge.cpp, zz9000.cpp | `gfxboard_init_memory`, `gfxboard_vsync_handler` |
+| expsound | sndboard.cpp, zz9000.cpp | `toccata_put`, `uaesnd_put`, `sndboard_vsync` |
+| network | a2065.cpp, ethernet.cpp | `a2065_bput`, `chip_wput`, `do_transmit`, `ethernet_open` |
+| misc_hw | rtc.cpp, gayle.cpp, akiko.cpp, cdtv.cpp, expansion.cpp | `get_clock_msm`, `put_clock_msm`, `get_clock_ricoh`, `put_clock_ricoh`, `gayle_bput`, `gayle_attr_read`, `pcmcia_card_check`, `akiko_bget`, `akiko_c2p_write`, `akiko_internal`, `dmac_bget`, `expamem_next` |
+| misc_hw_os | expansion.cpp, memory.cpp | `expamem_next`, `map_banks` |
+| mmu | cpummu30.cpp, cpummu.cpp, newcpu.cpp | `mmu_op30_ptest`, `mmu_op30_pload`, `mmu030_ptest_atc_search`, `mmu030_flush_atc_page`, `mmu030_table_search`, `mmu030_page_fault`; `mmu_translate`, `mmu_op`, `mmu_bus_error`; `Exception_mmu030`, `Exception_mmu` |
+| memory | memory.cpp, cpummu30.cpp | `map_banks`, `chipmem_lget`, `dummy_lget`, `dummy_lput` |
+| dispatch | newcpu.cpp, memory.cpp | `build_cpufunctbl`, `dummy_lput` |
+| dmacontention | custom.cpp, blitter.cpp | `do_cycles_ce`, `fetch32_bpl`, `blitter_handler` |
+| cetiming | newcpu.cpp, custom.cpp | `m68k_run_2ce`, `wait_cpu_cycle_read_ce020`, `wait_cpu_cycle_write_ce020`, `do_cycles_ce` |
 | devio (floppy) | disk.cpp | `DISK_update`, `DSKLEN` |
 | devio (SCSI) | scsi.cpp, a2091.cpp | `scsi_emulate_cmd`, `dmac_a2091_bput` |
 | devio (IDE) | ide.cpp, gayle.cpp | `ide_write_reg`, `gayle_bput` |

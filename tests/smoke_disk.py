@@ -39,10 +39,28 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LINE_RE = re.compile(rb"^(\{.*\}) \*([0-9a-f]{8})$")
 MAGIC = b"AMITORTURE-MBOX!"
 HELLO_FIELDS = ("build", "mode", "seed", "exec", "cpu", "fpu", "mmu", "probe")
-PROBE_FIELDS = ("cpu", "cpu_rev", "fpu", "fpu_frame", "mmu", "addr24", "vbr", "cacr", "how",
+PROBE_FIELDS = ("cpu", "cpu_rev", "fpu", "fpu_frame", "mmu", "addr24", "addr24_known", "vbr", "cacr", "how",
                 "agnus_id", "denise_id", "chipset", "ecs_agnus", "ecs_denise", "video",
                 "exec_attn", "kick", "rom_base", "mem", "boards")
 DONE_FIELDS = ("pass", "fail", "skip", "untestable", "aborted", "records")
+AROS_ROM_FILES = ("aros-rom.bin", "aros-ext.bin")
+
+
+def find_aros_rom_dir(binary):
+    dirs = []
+    for b in dict.fromkeys([os.path.abspath(binary), os.path.realpath(binary)]):
+        bdir = os.path.dirname(b)
+        dirs += [os.path.join(bdir, "roms"),
+                 os.path.join(bdir, "..", "share", "amiberry", "roms"),
+                 os.path.join(bdir, "..", "Resources", "roms")]
+    dirs += ["/usr/share/amiberry/roms", "/usr/local/share/amiberry/roms"]
+    ks = os.environ.get("AMT_KICKSTARTS")
+    if ks:
+        dirs.append(ks)
+    for d in dict.fromkeys(os.path.normpath(x) for x in dirs):
+        if all(os.path.isfile(os.path.join(d, f)) for f in AROS_ROM_FILES):
+            return d
+    return None
 
 
 class Emulator:
@@ -75,6 +93,14 @@ class Emulator:
                 "ipc_disable_logging=true", "floppy_speed=100"]
         if args.rom != "aros":
             opts.append(f"kickstart_rom_file={args.rom}")
+        else:
+            aros_dir = find_aros_rom_dir(AMIBERRY)
+            if aros_dir:
+                romdir = os.path.join(work, "amiberry", "roms")
+                os.makedirs(romdir, exist_ok=True)
+                for fn in AROS_ROM_FILES:
+                    shutil.copyfile(os.path.join(aros_dir, fn), os.path.join(romdir, fn))
+                opts.append(f"amiberry.rom_path={romdir}{os.sep}")
         if args.cpu:
             opts.append(f"cpu_model={args.cpu}")
         if args.chipset:
@@ -142,9 +168,12 @@ class Screenshots:
         if not ep:
             return
         ipc = Ipc(ep)
-        while not self.done.wait(self.every):
+        try:
+            while not self.done.wait(self.every):
+                self.shot(ipc)
             self.shot(ipc)
-        self.shot(ipc)
+        finally:
+            ipc.close()
 
     def stop(self):
         self.done.set()
@@ -200,6 +229,12 @@ class Ipc:
             out += self.read(a).to_bytes(4, "big")
         return bytes(out[:n])
 
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
 
 def read_serial(port, timeout, connect_timeout=60):
     deadline = time.monotonic() + connect_timeout
@@ -237,12 +272,22 @@ def strip_preamble(data):
     return data[:i], data[i:]
 
 
+def strip_comments(data):
+    """Drop serial-only '# ' comment lines (CONTRACT section 6), which are not
+    written to the mailbox and not counted in seq or done.records."""
+    return b"".join(line for line in data.splitlines(keepends=True) if not line.startswith(b"# "))
+
+
 def check_records(data, fail):
     records = []
+    seq = 0
     for n, raw in enumerate(data.split(b"\n")[:-1]):
+        if raw.startswith(b"# "):
+            continue
         m = LINE_RE.match(raw)
         if not m:
             fail(f"line {n} is not '<json> *<crc>': {raw[:120]!r}")
+            seq += 1
             continue
         body, crc = m.group(1), m.group(2).decode()
         if f"{zlib.crc32(body) & 0xffffffff:08x}" != crc:
@@ -251,9 +296,11 @@ def check_records(data, fail):
             rec = json.loads(body)
         except ValueError as e:
             fail(f"line {n}: bad JSON ({e})")
+            seq += 1
             continue
-        if rec.get("v") != 1 or rec.get("seq") != n or "t" not in rec:
+        if rec.get("v") != 1 or rec.get("seq") != seq or "t" not in rec:
             fail(f"line {n}: bad v/seq/t: {body[:80]!r}")
+        seq += 1
         records.append(rec)
     if not data.endswith(b"\n"):
         fail(f"serial output ends mid-line: {data[-80:]!r}")
@@ -298,7 +345,13 @@ def check_records(data, fail):
     return records
 
 
-def find_mailbox(ipc, chip_top):
+def find_mailbox(ipc, chip_top, hint=None):
+    if hint is not None:
+        try:
+            if ipc.read_bytes(hint, 16) == MAGIC:
+                return hint
+        except OSError:
+            pass
     first = int.from_bytes(MAGIC[:4], "big")
     for addr in range(0, chip_top, 16):
         if ipc.read(addr) == first and ipc.read_bytes(addr, 16) == MAGIC:
@@ -340,7 +393,7 @@ def main():
         sys.exit("no Amiberry binary: pass --amiberry PATH, set $AMIBERRY, or put 'amiberry' on PATH")
     AMIBERRY = os.path.abspath(args.amiberry)
     if not 23101 <= args.port <= 23999:
-        sys.exit("use ports 23101-23999 (your assigned range)")
+        sys.exit("use ports 23101-23999")
 
     failures = []
 
@@ -348,8 +401,9 @@ def main():
         failures.append(msg)
         print(f"FAIL {msg}")
 
-    emu = shots = ser = None
+    emu = shots = ser = ipc = work = None
     try:
+        started = False
         for attempt in range(3):
             # Keep temp files off a potentially small /tmp tmpfs.
             tmproot = os.path.join(ROOT, "work", "tmp")
@@ -358,86 +412,97 @@ def main():
             emu = Emulator(args, work)
             time.sleep(2)
             if emu.proc.poll() is None or "SDL could not initialize" not in "".join(emu.output):
+                started = True
                 break
             print(f"info emulator did not start (SDL), retry {attempt + 1}")
             emu.kill()
             if attempt == 2:
                 fail("SDL could not initialize after three attempts")
-                return finish(failures, emu, work, args)
+                break
             shutil.rmtree(work)
             emu = None
-        t0 = time.monotonic()
-        shots = Screenshots(emu, args.screenshots, args.shot_every) if args.screenshots else None
-        try:
-            ser, data = read_serial(args.port, args.timeout)
-        except OSError as e:
-            fail(f"serial: {e}")
-            data, ser = b"", None
-        elapsed = time.monotonic() - t0
-        if args.serial_out:
-            with open(args.serial_out, "wb") as f:
-                f.write(data)
-        pre, data = strip_preamble(data)
-        if pre:
-            n_pre = pre.count(b"\n")
-            print(f"info {n_pre} line(s) of ROM output before the first record (ignored)")
-        sys.stdout.write(data.decode(errors="replace"))
-        records = check_records(data, fail)
-        print(f"info {len(records)} records in {elapsed:.1f}s")
+        if started:
+            t0 = time.monotonic()
+            shots = Screenshots(emu, args.screenshots, args.shot_every) if args.screenshots else None
+            try:
+                ser, data = read_serial(args.port, args.timeout)
+            except OSError as e:
+                fail(f"serial: {e}")
+                data, ser = b"", None
+            elapsed = time.monotonic() - t0
+            if args.serial_out:
+                with open(args.serial_out, "wb") as f:
+                    f.write(data)
+            pre, data = strip_preamble(data)
+            if pre:
+                n_pre = pre.count(b"\n")
+                print(f"info {n_pre} line(s) of ROM output before the first record (ignored)")
+            sys.stdout.write(data.decode(errors="replace"))
+            records = check_records(data, fail)
+            mbox_data = strip_comments(data)
+            print(f"info {len(records)} records in {elapsed:.1f}s")
 
-        ep = emu.endpoint()
-        if not ep:
-            fail("IPC endpoint never announced")
-            return finish(failures, emu, work, args)
-        ipc = Ipc(ep)
-        time.sleep(0.5)            # let state 2 -> 4 land
-        chip_top = 0x200000
-        mb = find_mailbox(ipc, chip_top)
-        if mb is None:
-            fail("mailbox magic not found in chip RAM")
-            return finish(failures, emu, work, args)
-        ver, state, beat, written, ring_size = (ipc.read(mb + o) for o in (16, 20, 24, 28, 32))
-        print(f"info mailbox at {mb:#08x}: version {ver} state {state} heartbeat {beat} "
-              f"written {written} ring_size {ring_size}")
-        if ver != 1:
-            fail(f"mailbox version {ver}")
-        if state != 4:
-            fail(f"mailbox state {state}, expected 4 (halted after done)")
-        if written != len(data):
-            fail(f"mailbox written {written} != {len(data)} serial bytes")
-        if beat < len(records):
-            fail(f"heartbeat {beat} < {len(records)} records")
-        if ring_size and written:
-            raw = ipc.read_bytes(mb + 48, ring_size)
-            if written <= ring_size:
-                ring = raw[:written]
+            ep = emu.endpoint()
+            if not ep:
+                fail("IPC endpoint never announced")
             else:
-                start = written % ring_size
-                ring = raw[start:] + raw[:start]
-            n = len(ring)
-            if ring != data[-n:]:
-                fail("mailbox ring differs from the serial bytes")
-            else:
-                print(f"info mailbox ring matches the last {n} serial bytes")
+                ipc = Ipc(ep)
+                time.sleep(0.5)            # let state 2 -> 4 land
+                chip_top = 0x200000
+                mbox_hint = None
+                if records and records[0].get("t") == "hello" and "mbox" in records[0]:
+                    try:
+                        mbox_hint = int(str(records[0]["mbox"]), 16)
+                    except ValueError:
+                        mbox_hint = None
+                mb = find_mailbox(ipc, chip_top, hint=mbox_hint)
+                if mb is None:
+                    fail("mailbox magic not found in chip RAM")
+                else:
+                    ver, state, beat, written, ring_size = (ipc.read(mb + o) for o in (16, 20, 24, 28, 32))
+                    print(f"info mailbox at {mb:#08x}: version {ver} state {state} heartbeat {beat} "
+                          f"written {written} ring_size {ring_size}")
+                    if ver != 1:
+                        fail(f"mailbox version {ver}")
+                    if state != 4:
+                        fail(f"mailbox state {state}, expected 4 (halted after done)")
+                    if written != len(mbox_data):
+                        fail(f"mailbox written {written} != {len(mbox_data)} serial record bytes")
+                    if beat < len(records):
+                        fail(f"heartbeat {beat} < {len(records)} records")
+                    if ring_size and written:
+                        raw = ipc.read_bytes(mb + 48, ring_size)
+                        if written <= ring_size:
+                            ring = raw[:written]
+                        else:
+                            start = written % ring_size
+                            ring = raw[start:] + raw[:start]
+                        n = len(ring)
+                        if ring != mbox_data[-n:]:
+                            fail("mailbox ring differs from the serial record bytes")
+                        else:
+                            print(f"info mailbox ring matches the last {n} serial record bytes")
 
-        # still alive after done: emulator up, exec still dispatching
-        sysbase = ipc.read(4)
-        idle1, disp1 = ipc.read(sysbase + 280), ipc.read(sysbase + 284)
-        time.sleep(2)
-        idle2, disp2 = ipc.read(sysbase + 280), ipc.read(sysbase + 284)
-        status = ipc.request("GET_STATUS")
-        if emu.proc.poll() is not None or not status.startswith("OK"):
-            fail(f"emulator not alive after done: {status}")
-        elif (idle1, disp1) == (idle2, disp2):
-            fail(f"exec looks stopped after done (IdleCount {idle1}, DispCount {disp1} unchanged)")
-        else:
-            print(f"info alive after done: IdleCount {idle1}->{idle2} DispCount {disp1}->{disp2}")
-        if ipc.read(mb + 24) != beat:
-            print("info heartbeat still moving after done")
+                    # still alive after done: emulator up, exec still dispatching
+                    sysbase = ipc.read(4)
+                    idle1, disp1 = ipc.read(sysbase + 280), ipc.read(sysbase + 284)
+                    time.sleep(2)
+                    idle2, disp2 = ipc.read(sysbase + 280), ipc.read(sysbase + 284)
+                    status = ipc.request("GET_STATUS")
+                    if emu.proc.poll() is not None or not status.startswith("OK"):
+                        fail(f"emulator not alive after done: {status}")
+                    elif (idle1, disp1) == (idle2, disp2):
+                        fail(f"exec looks stopped after done (IdleCount {idle1}, DispCount {disp1} unchanged)")
+                    else:
+                        print(f"info alive after done: IdleCount {idle1}->{idle2} DispCount {disp1}->{disp2}")
+                    if ipc.read(mb + 24) != beat:
+                        print("info heartbeat still moving after done")
     finally:
         try:
             if ser:
                 ser.close()
+            if ipc:
+                ipc.close()
             if shots:
                 shots.stop()
         finally:
@@ -447,9 +512,10 @@ def main():
 
 
 def finish(failures, emu, work, args):
-    emu.kill()
+    if emu:
+        emu.kill()
     with open(os.path.join(work, "amiberry.log"), "w") as f:
-        f.write("".join(emu.output))
+        f.write("".join(emu.output) if emu else "")
     if failures:
         print(f"smoke test FAILED ({len(failures)}): emulator log in {work}/amiberry.log")
         return 1
@@ -462,7 +528,7 @@ def finish(failures, emu, work, args):
 
 
 if __name__ == "__main__":
-    # at most nproc emulators machine-wide (tools/amislot.py)
+    # at most nproc - 1 emulators machine-wide (tools/amislot.py)
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from amislot import emulator_slot
     try:

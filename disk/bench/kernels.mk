@@ -17,6 +17,9 @@
 #
 # Included from disk/Makefile; needs CC, VASM, PYTHON, NDK_INCLUDE and B.
 
+.DELETE_ON_ERROR:
+
+BENCH_MK := bench/kernels.mk
 K   := bench/kernels
 KB  := $(B)/kset
 LD  := $(AMIGA_TOOLCHAIN)/m68k-amigaos-ld
@@ -69,7 +72,7 @@ K_CFLAGS := -O2 -ffreestanding -noixemul -fomit-frame-pointer -fno-math-errno \
 	-DNDEBUG -MMD -MP $(K_INC)
 K_CXXFLAGS := -O2 -noixemul -fomit-frame-pointer -fno-math-errno -DNDEBUG -MMD -MP \
 	-fno-exceptions -fno-rtti -fno-threadsafe-statics -std=c++17 -I$(K)
-K_DEPS := $(wildcard $(K)/*.h $(K)/inc/*.h) bench/kernels.mk Makefile
+K_DEPS := $(wildcard $(K)/*.h $(K)/inc/*.h) $(BENCH_MK) Makefile
 
 # $(call kset_rules,set)
 define kset_rules
@@ -85,16 +88,16 @@ $(KB)/$(1)/%.s: $(K)/%.cpp $(K_DEPS)
 	@mkdir -p $$(@D)
 	$(CXX) $$(KSET_$(1)_CPU) $(K_CXXFLAGS) $$(KSET_$(1)_DEFS) $$(KSET_$(1)_FP) -S -o $$@ $$<
 
-$(KB)/$(1)/%.o: $(KB)/$(1)/%.s ../tools/kset_check.py
+$(KB)/$(1)/%.o: $(KB)/$(1)/%.s ../tools/kset_check.py $(BENCH_MK) Makefile
 	$(KSET_CHECK) --set $(1) $$<
 	$(CC) $$(KSET_$(1)_CPU) -c -o $$@ $$<
 
-$(KB)/$(1)/asm/%.o: %.s
+$(KB)/$(1)/asm/%.o: %.s $(BENCH_MK) Makefile
 	@mkdir -p $$(@D)
 	$(VASM) $(ASFLAGS) -o $$@ $$<
 
-$(KB)/$(1).o: $$($(1)_OBJS)
-	$(LD) -r -o $(KB)/$(1).r.o $$^ $$(shell $(CC) $$(KSET_$(1)_CPU) -print-libgcc-file-name)
+$(KB)/$(1).o: $$($(1)_OBJS) $(BENCH_MK) Makefile
+	$(LD) -r -o $(KB)/$(1).r.o $$($(1)_OBJS) $$(shell $(CC) $$(KSET_$(1)_CPU) -print-libgcc-file-name)
 	@u=$$$$($(NM) -u $(KB)/$(1).r.o); if [ -n "$$$$u" ]; then \
 		echo "kernel set $(1) has undefined symbols:"; echo "$$$$u"; exit 1; fi
 	$(OBJCOPY) --prefix-symbols=_$(1) -G _$(1)_kset $(KB)/$(1).r.o $$@

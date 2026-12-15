@@ -4,13 +4,15 @@
 #   make MODS="rt x" one ADF with only those modules: build/amitorture.adf
 #   make check      mkadf.py --dump on the ADF (header, params, CRC, relocs)
 #   make bench      the bench disk: build/amitorture-bench.adf (docs/BENCH.md)
-#   make bench-check  mkadf.py --dump on the bench disk, kernel set checks
+#   make bench-check  mkadf.py --dump on the bench disk
 #   make clean
 #
 # AMIGA_TOOLCHAIN   toolchain bin dir (default /opt/amiga/bin)
 # BUILD_ID          string baked into the header (default: git rev, -dirty
 #                   with uncommitted changes, + date)
 # PARAMS            extra mkadf --param arguments, e.g. PARAMS="mode=quick seed=5"
+
+.DELETE_ON_ERROR:
 
 AMIGA_TOOLCHAIN ?= /opt/amiga/bin
 NDK_INCLUDE     ?= $(AMIGA_TOOLCHAIN)/../m68k-amigaos/ndk-include
@@ -30,7 +32,9 @@ ASFLAGS := -Fhunk -quiet -m68000 -I$(NDK_INCLUDE)
 LDFLAGS := -m68000 -nostdlib -nostartfiles -noixemul
 LIBGCC  := $(shell $(CC) -m68000 -print-libgcc-file-name)
 
-BUILD_ID ?= $(shell git describe --always --dirty --abbrev=7 --exclude="*" 2>/dev/null || echo nogit) $(shell date -u +%Y-%m-%d)
+BUILD_ID ?= $(shell r=$$(git describe --always --dirty --abbrev=7 --exclude="*" 2>/dev/null || echo nogit); if [ "$$r" != "nogit" ] && [ "$${r%-dirty}" = "$$r" ] && [ -n "$$(git status --porcelain -- boot rt probe modules bench 2>/dev/null)" ]; then r="$$r-dirty"; fi; printf '%s %s' "$$r" "$$(date -u +%Y-%m-%d)")
+
+ALL_MODULE_NAMES := $(shell $(PYTHON) ../tools/genmodlist.py --names $(wildcard modules/*.c))
 
 # start.s must be linked first; then the rest of the runtime.
 RT_C   := rt/main.c rt/out.c rt/crc32.c rt/takeover.c rt/mem.c rt/mod.c rt/screen.c
@@ -48,8 +52,9 @@ else ifeq ($(MODS),)
 MOD_C  := $(wildcard modules/*.c)
 MOD_S  := $(wildcard modules/*.s)
 else
-MOD_C  := $(sort $(foreach m,$(MODS),$(wildcard modules/$(m).c modules/$(m)_*.c)))
-MOD_S  := $(sort $(foreach m,$(MODS),$(wildcard modules/$(m).s modules/$(m)_*.s)))
+OTHER_MODS := $(filter-out $(MODS),$(ALL_MODULE_NAMES))
+MOD_C  := $(sort $(foreach m,$(MODS),$(filter-out $(foreach o,$(filter $(m)_%,$(OTHER_MODS)),modules/$(o).c modules/$(o)_%.c),$(wildcard modules/$(m).c modules/$(m)_*.c))))
+MOD_S  := $(sort $(foreach m,$(MODS),$(filter-out $(foreach o,$(filter $(m)_%,$(OTHER_MODS)),modules/$(o).s modules/$(o)_%.s),$(wildcard modules/$(m).s modules/$(m)_*.s))))
 endif
 # probe sources, picked up automatically; the stub only while probe.c is missing
 PROBE_C := $(wildcard probe/*.c)
@@ -81,13 +86,13 @@ one: $(B)/amitorture.adf
 # $(B)/bench, copied to $(B)/amitorture-bench.adf.
 .PHONY: bench bench-check
 bench:
-	$(MAKE) --no-print-directory B=$(B)/bench BENCH=1 BUILD_ID="$(BUILD_ID) 1/1 bench" one
-	cp $(B)/bench/amitorture.adf $(B)/amitorture-bench.adf
+	$(MAKE) --no-print-directory B=$(B)/bench BENCH=1 MAX_SEG=$(if $(MAX_SEG),$(MAX_SEG),$(SET_MAX_SEG)) BUILD_ID="$(BUILD_ID) 1/1 bench" one
+	cp $(B)/bench/amitorture.adf $(B)/amitorture-bench.adf.tmp && mv $(B)/amitorture-bench.adf.tmp $(B)/amitorture-bench.adf
 
 bench-check: bench
 	$(MKADF) --dump $(B)/amitorture-bench.adf
 
-$(B)/bootblock.bin: boot/bootblock.s
+$(B)/bootblock.bin: boot/bootblock.s Makefile
 	@mkdir -p $(dir $@)
 	$(VASM) -Fbin -m68000 -no-opt -quiet -o $@ $<
 
@@ -112,7 +117,7 @@ $(B)/bench/%.o: bench/%.c rt/rt.h rt/mod.h rt/screen.h probe/probe.h bench/harne
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-$(B)/%.o: %.s
+$(B)/%.o: %.s Makefile
 	@mkdir -p $(dir $@)
 	$(VASM) $(ASFLAGS) $(call cpuflag,$<) -o $@ $<
 
@@ -165,7 +170,8 @@ DISK_SET_exp   := fpu rtg expsound network misc_hw misc_hw_os devio memory memor
 SET := $(B)/set
 # per-segment memory limit of every set disk (CONTRACT.md section 12)
 SET_MAX_SEG ?= 400K
-ALL_MODULE_NAMES := $(shell $(PYTHON) ../tools/genmodlist.py --names $(wildcard modules/*.c))
+# status screen module row limit (MAX_MODS in disk/rt/screen.c)
+SET_MAX_MODS ?= 18
 
 .PHONY: set check-groups
 # Built into $(SET).new and moved into place only when every disk built: a
@@ -183,11 +189,24 @@ set: check-groups
 	@for f in $(SET)/*.adf; do printf '%s: ' $$f; $(MKADF) --dump $$f | awk '/^alloc_size/{c=$$2}/^data_alloc/{d=$$2}END{print c " code + " d " data bytes in memory"}'; done
 
 check-groups:
-	@bad=0; for m in $(ALL_MODULE_NAMES); do c=0; \
+	@bad=0; all=" $(ALL_MODULE_NAMES) "; \
+	for m in $(ALL_MODULE_NAMES); do c=0; \
 	  for g in $(foreach d,$(DISK_SETS),$(DISK_SET_$(d))); do \
 	    [ "$$g" = "$$m" ] && c=$$((c+1)); done; \
 	  [ $$c -eq 1 ] || { echo "module $$m is in $$c disk groups (must be exactly 1): edit DISK_SET_* in disk/Makefile"; bad=1; }; \
-	done; exit $$bad
+	done; \
+	for g in $(foreach d,$(DISK_SETS),$(DISK_SET_$(d))); do \
+	  case "$$all" in *" $$g "*) ;; *) echo "DISK_SET_* lists unknown module $$g: edit disk/Makefile"; bad=1;; esac; \
+	done; \
+	$(foreach d,$(DISK_SETS), \
+	  n=$(words $(DISK_SET_$(d))); \
+	  if [ $$n -gt $(SET_MAX_MODS) ]; then echo "disk group $(d) has $$n modules (status screen MAX_MODS is $(SET_MAX_MODS))"; bad=1; fi; \
+	  for m in $(DISK_SET_$(d)); do \
+	    for o in $(foreach d2,$(filter-out $(d),$(DISK_SETS)),$(DISK_SET_$(d2))); do \
+	      if [ "$${o#"$${m}_"}" != "$$o" ]; then echo "prefix collision across groups: $$m (in $(d)) vs $$o"; bad=1; fi; \
+	    done; \
+	  done; \
+	) exit $$bad
 
 .PHONY: check-gen
 check-gen:

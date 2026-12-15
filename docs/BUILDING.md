@@ -65,7 +65,7 @@ sets alone build with `make -C disk ksets`. `B=dir` puts everything under `dir/`
 
 ## 3. Generated tables
 
-Four modules use tables made by host-side reference models. The generated files are checked in, so a normal build doesn't run the generators.
+Four accuracy modules and the bench kernel suite use tables made by host-side reference models. The generated files are checked in, so a normal build doesn't run the generators.
 
 | Generator | Output |
 |---|---|
@@ -73,10 +73,13 @@ Four modules use tables made by host-side reference models. The generated files 
 | `tools/gen_fpu.py` | `disk/modules/fpu_gen.s` |
 | `tools/gen_blitter.py` | `disk/modules/blitter_tab.c` |
 | `tools/gencode.py` | `disk/modules/dispatch_tab.s`, `docs/cases/dispatch.md` |
+| `tools/kset_expect.py` | `disk/bench/kernels/kexpect.h` |
 
 ```
 make -C disk check-gen   # regenerate all of them into work/tmp and compare: "ok" or "DRIFT"
 ```
+
+`tools/kset_expect.py` compiles the bench kernels natively for 32-bit x86 (`cc -m32` / `c++ -m32`, using SSE2 and x87 for reference checksums), so `make -C disk check-gen` requires an x86 host C/C++ toolchain with 32-bit multilib support (`HOST_CC`/`HOST_CXX`, default `cc`/`c++`).
 
 After changing a generator, rerun it with the output paths shown in `tools/check_generated.sh`, and commit the generator and its output together.
 
@@ -107,7 +110,7 @@ To try a disk on an emulator without the runner, see [USAGE.md](USAGE.md#boot-on
    make -C disk B=build-x MODS="rt <name>"
    python3 tests/smoke_disk.py --adf disk/build-x/amitorture.adf --model A1200 --cpu 68020 --chipset aga --rom /path/to/kick31.rom
    ```
-4. Add it to exactly one `DISK_SET_<group>` in `disk/Makefile`. `make -C disk check-groups` fails if a module is in no group or in two. Keep the disk under the memory limit from 2, and at 10 modules or fewer: the status screen has 10 module rows, and modules after the tenth are not shown.
+4. Add it to exactly one `DISK_SET_<group>` in `disk/Makefile`. `make -C disk check-groups` fails if a module is in no group, in two, unknown, or collides by prefix across groups. Keep the disk under the memory limit from 2, and at 18 modules or fewer: the status screen has 18 module rows (`MAX_MODS` in `disk/rt/screen.c`), which `check-groups` enforces.
 5. Write `docs/cases/<name>.md`: one line per case with its intent, the rule and what a failure usually means. The report quotes it.
 6. If the module adds a capability, list it in `docs/catalogue.yaml` so the coverage table shows it.
 7. Run a smoke matrix (USAGE.md) with JIT twins. The JIT run must produce exactly the same records as the interpreter.

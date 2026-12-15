@@ -36,7 +36,7 @@ python3 -m amitorture run --amiberry ./amiberry --kickstarts ~/Amiberry/ROMs --m
 
 Exit code 0 means no problems, 1 means problems found (read the report); the others are in [RUNNER.md "Ground rules"](RUNNER.md#ground-rules).
 
-Add `--warp auto` to run the CPU/FPU/MMU disks warped; coverage and assertions are unchanged. Details and caveats: [RUNNER.md "Automatic warp"](RUNNER.md#automatic-warp).
+Add `--warp auto` to run the `cpu` disk (CPU, MMU and dispatch; not FPU, and not on JIT entries) warped; coverage and assertions are unchanged. Details and caveats: [RUNNER.md "Automatic warp"](RUNNER.md#automatic-warp).
 
 ### Thorough runs
 | Matrix | Entries | What it adds |
@@ -122,7 +122,7 @@ Every disk shows what it is doing on the Amiga's own display: the emulator windo
 |---|---|
 | `-` | not run yet |
 | `run` | running |
-| `run*` | running, and the module owns the display hardware: the status screen is off until it ends (the message lines say so first). Blitter, copper, display, dmacontention, interrupts, paula and timing do this. |
+| `run*` | running, and the module owns the display hardware: the status screen is off until it ends (the message lines say so first). Blitter, cetiming, copper, display, dmacontention, interrupts, paula and timing do this. |
 | `ok` | finished: no failure, at least one pass or untestable |
 | `FAIL` | at least one case failed |
 | `skip` | finished with skips only |
@@ -135,7 +135,7 @@ The background is blue while the disk runs, green when it finished without failu
 ```
 --param flags=noscreen          # runner (run, baseline, check); for a disk file see section 5
 ```
-`check` takes only the mode, seed and end action from the baseline, not its `--param`: give a check the same `--param flags=noscreen` as its baseline. A disk also runs without the screen if the screen's 8 KB of chip RAM isn't free once the test pools are allocated.
+`check` inherits the baseline's `--param` values (including `flags=noscreen`) unless you pass `--param` on the command line, which replaces the baseline's extra values. A disk also runs without the screen if the screen's 8 KB of chip RAM isn't free once the test pools are allocated.
 
 ---------------------------------------------------------------------------
 ## 3. Reading the report

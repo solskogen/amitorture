@@ -7,6 +7,10 @@ Fails on duplicate ids or names, ids outside 0..63, or malformed lines.
 """
 import re, sys
 
+if len(sys.argv) < 3:
+    print("usage: genmodlist.py OUT.c MODULE.c...\n"
+          "       genmodlist.py --names MODULE.c...", file=sys.stderr)
+    sys.exit(2)
 pat = re.compile(r'^AMT_MODULE\(\s*([A-Za-z_]\w*)\s*,\s*(\d+)\s*,')
 names_only = sys.argv[1] == "--names"
 mods = []

@@ -118,7 +118,9 @@ compatibility must not be reported as having tested those strict assertions.
 | `mod` | `mod`, `ev` ("begin"/"end"), on end also `pass`, `fail`, `skip` | module boundary |
 | `case` | `mod`, `case`, `st` ("pass"/"fail"/"skip"/"untestable"); on fail: `expect`, `got`, `why`; optional `ctx`, `in` | one test case result |
 | `capture` | `what` ("screen"/"audio_start"/"audio_stop"), `tag` | asks the host to capture now (best effort) |
+| `request` | `id`, `what`, `tag`; optional `args` | guest request to the host, acknowledged via mailbox `host_ack` (§13) |
 | `perf` | `mod`, `ops`, `ticks`; optional `tick_hz`, `unit` | throughput; `amt_perf()` uses colour clocks (`unit:"cck"`), while `amt_perf_hz()` specifies its clock |
+| `bench` | `ev` ("env"/"begin"/"go"/"run"/"end"/"skip"/"score"), ... | bench disk timing, verification and score records (docs/BENCH.md, docs/schema.md §1.11) |
 | `speed` | `mod`, `ev` ("begin"/"end"/"skip"), `insn`, ... | legacy: the retired hostspeed module's timed blocks (docs/schema.md 1.10). Current disks do not send it; readers still accept it in old captures |
 | `done` | `pass`, `fail`, `skip`, `untestable`, `aborted`, `records` (count of all records sent this boot, including `done`) | last record |
 
@@ -175,7 +177,7 @@ The host finds it by scanning chip RAM (from 0, in 16-byte steps) for the magic.
 - `agnus_id`, `denise_id` (hex), `chipset`: "OCS|ECS|AGA" plus `ecs_agnus`/`ecs_denise` (0/1), `video`: "PAL|NTSC"
 - `exec_attn` (hex AttnFlags), `kick` (version.revision), `rom_base` (hex)
 - `mem`: an array of `{"name":…,"lower":hex,"upper":hex,"attr":hex,"free":n}` from ExecBase->MemList
-- `boards`: an array of `{"man":n,"prod":n,"addr":hex,"size":n}` from expansion.library's ConfigDev list (opened read-only; if it isn't there, an empty array)
+- `boards`: an array of `{"man":n,"prod":n,"addr":hex,"size":n,"flags":n}` from expansion.library's ConfigDev list (opened read-only; if it isn't there, an empty array)
 
 ---------------------------------------------------------------------------
 ## 9. Repository layout
@@ -195,7 +197,7 @@ The API is in `disk/rt/mod.h`, which is authoritative; read it. In short:
     for disposable environments; CIA restoration there is best-effort, not an exact recovery of OS timer
     periods. Default halt resumes OS execution for the screen/mailbox, but does not promise unchanged
     hardware state. A running desktop is not a safe target for HALT/REBOOT tests.
-- **Flags** (`AMT_MODULE` argument 4): `AMT_MF_LONG` (watchdog ×10, the 30-minute hard limit ×4), `AMT_MF_NEEDS_FPU` (one `module` skip without an FPU), `AMT_MF_OWNS_DISPLAY` (the module tests display, DMA or beam timing and gets the hardware to itself: the status screen is off while it runs). It is set on blitter, copper, display, dmacontention, interrupts, paula and timing. `AMT_MF_SLOW_POOL`: the runtime also takes `AMT_SLOW_POOL` (64 KB) from the exec memory region in $C00000-$DBFFFF slow RAM, if there is one with room; `amt_slow_pool()` returns it, or 0.
+- **Flags** (`AMT_MODULE` argument 4): `AMT_MF_LONG` (watchdog ×10, the 30-minute hard limit ×4), `AMT_MF_NEEDS_FPU` (one `module` skip without an FPU), `AMT_MF_OWNS_DISPLAY` (the module tests display, DMA or beam timing and gets the hardware to itself: the status screen is off while it runs). It is set on blitter, cetiming, copper, display, dmacontention, interrupts, paula and timing. `AMT_MF_SLOW_POOL`: the runtime also takes `AMT_SLOW_POOL` (64 KB) from the exec memory region in $C00000-$DBFFFF slow RAM, if there is one with room; `amt_slow_pool()` returns it, or 0.
 - **Status screen** (`disk/rt/screen.c`): 40×25 characters on one lores bitplane (8 KB of chip RAM, allocated after the pools and the bare stack; without it the disk runs without the screen), drawn with the ROM topaz 8 font, shown by the runtime's own copper list.
   - OS phase: a VERTB interrupt server at priority -120 sets COP1LC to that list and DMAEN|BPLEN|COPEN every frame.
   - Bare phase: before each module without `AMT_MF_OWNS_DISPLAY` the runtime sets COP1LC and DMAEN|BPLEN|COPEN; before an owner it turns BPLEN|COPEN off and leaves COLOR00 at the background colour. An owner therefore starts with the display registers the screen's copper list last wrote (DIWSTRT/DIWSTOP for 200 lines, DDFSTRT $0038, DDFSTOP $00D0, BPLCON0 $1200, BPLCON1 0, BPLCON2 $0024, on AGA BPLCON3 $0C00, BPLCON4 $0011 and FMODE 0, BPL1MOD/BPL2MOD 0, BPL1PT, SPRxCTL 0, COLOR00/COLOR01), not with values the OS left (which differed between Kickstarts anyway): it sets every register its cases depend on. With `noscreen` the OS's values stay.
@@ -386,7 +388,7 @@ The test ships as three ADFs, built by `make -C disk` (or `make -C disk set`) in
 
 | ADF | Modules | Code + data in memory |
 |---|---|---|
-| `amitorture-1-core.adf` | takeover rt flags exceptions smc interrupts cia blitter timing display copper paula input dmacontention | ~345 KB + ~66 KB |
+| `amitorture-1-core.adf` | takeover rt flags exceptions smc interrupts cia blitter timing display copper paula input dmacontention cetiming | ~370 KB + ~68 KB |
 | `amitorture-2-cpu.adf` | cpu_basic mmu dispatch | ~229 KB + ~241 KB |
 | `amitorture-3-exp.adf` | fpu rtg expsound network misc_hw misc_hw_os devio memory memory_os | ~218 KB + ~297 KB |
 
@@ -419,7 +421,7 @@ Used for things the guest can't do or observe itself: screenshots, audio capture
 | `joy` | `{"port":p,"dirs":"<subset of udlr>","fire":b}`: absolute state, "" = centred; b bit0 = fire 1 (pin 6), bit1 = fire 2 (pin 9) | IPC joystick injection, if the emulator has one. Amiberry's IPC has none (only SEND_KEY, SEND_MOUSE, SET_JOYPORT_MODE; SEND_KEY codes > $7F are AKS_* input events, not joystick events): not acked. |
 | `cd32pad` | `{"port":p,"buttons":mask}`: absolute; mask bit0 blue, 1 red, 2 yellow, 3 green, 4 forward, 5 reverse, 6 play (the pad's shift order) | as above (not acked on Amiberry). A host that has a CD32 pad attached on that port (Amiberry: `joyportN=<device>`, `joyportNmode=cd32joy`, e.g. joyport1=kbd1) but cannot press its buttons may ack `buttons:0` only: the guest then checks the pad id/released state. |
 | `wait` | `{}` | host acks immediately (round-trip/latency test) |
-| `pacing` | `{}` (tag `boot`) | sent once by the runtime right after `hello`, before the first module. A host that warped the boot (Kickstart, loader, probe) switches the emulator to the disk's own pacing (Amiberry: IPC `SET_WARP`, checked with `GET_WARP`) and acks only after that; result: `warp`, `was`, `switched`. A host that loaded a disk testing the floppy hardware at turbo drive speed sets real drive speed here too (Amiberry: IPC `SET_FLOPPY_SPEED 100`, checked with `GET_FLOPPY_SPEED`), before the ack; result `floppy_speed`. A host that cannot switch refuses it (N \| $80000000). Either way the guest just continues: this request has no case. With run-parameter flag `modpace` (128) the runtime also sends it before every module, tag = the module name (`rt/mod.c` `run_module`); the host sets that module's pacing the same way (the runner's per-module policy: `runner/amitorture/pacing.py`) and acks before the module's `mod` begin record; result adds `module`. Without the flag (the default, real hardware) no per-module request is sent. |
+| `pacing` | `{}` (tag `boot`) | sent once by the runtime right after `hello`, before the first module. A host that warped the boot (Kickstart, loader, probe) switches the emulator to the disk's own pacing (Amiberry: IPC `SET_WARP`, checked with `GET_WARP`) and acks only after that; result: `warp`, `was`, `switched`. A host that loaded a disk testing the floppy hardware at turbo drive speed restores the test drive speed here too (Amiberry: IPC `SET_FLOPPY_SPEED 800`, or the entry's configured `floppy_speed`, checked with `GET_FLOPPY_SPEED`), before the ack; result `floppy_speed`. A host that cannot switch refuses it (N \| $80000000). Either way the guest just continues: this request has no case. With run-parameter flag `modpace` (128) the runtime also sends it before every module, tag = the module name (`rt/mod.c` `run_module`); the host sets that module's pacing the same way (the runner's per-module policy: `runner/amitorture/pacing.py`) and acks before the module's `mod` begin record; result adds `module`. Without the flag (the default, real hardware) no per-module request is sent. |
 | `bench_longer` | `{"n":count,"reps":0,"id":plan_id}`, tag = block name | bench disk, flag `host` only (docs/BENCH.md): a sizing run of `count` reached the guest's 100 ms floor. Ack = the host's own timing of the run was too short, double the count again; refuse = long enough. No answer: the guest decides with its own clock. The runner's limits: docs/BENCH.md "Answering the guest". |
 | `bench_more` | `{"n":count,"reps":r,"id":plan_id}` | after r ≥ 2 repetitions: ack = run another; refuse = enough. No answer: the guest's own rule (fastest two within 0.25%). The guest stops at 12 regardless. |
 

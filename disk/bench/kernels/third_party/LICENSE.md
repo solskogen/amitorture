@@ -13,7 +13,7 @@ each directory:
 * OpenSSL's AES, GCM, ChaCha20 and Poly1305 code as AmiSSL ships it, in
   `amissl/` (Apache-2.0)
 * The glyph outlines in `../glyphs.c` are derived from DejaVu Sans
-  (Bitstream Vera license).
+  (Bitstream Vera / DejaVu license; see [dejavu/LICENSE](dejavu/LICENSE)).
 
 Portions of this software are copyright (C) 1996-2022 The FreeType Project
 (www.freetype.org). All rights reserved.

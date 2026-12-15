@@ -51,7 +51,7 @@ The test ships as a set of disks: `make -C disk` (= `make -C disk set`) writes `
 `-2-cpu.adf` and `-3-exp.adf` (the groups are `DISK_SET_*` in disk/Makefile; a group without modules yet is skipped,
 and the numbers stay fixed).
 - Each disk is a complete payload in two segments, code and data + BSS, each under about 400 KB (the largest segment,
-  the core disk's code, is about 345 KB), so it fits a 512 KB chip + 512 KB slow RAM KS1.x A500.
+  the core disk's code, is about 370 KB), so it fits a 512 KB chip + 512 KB slow RAM KS1.x A500.
 - The set build appends `<n>/<N> <group>` to each disk's build id. The disk's status screen shows "disk n of N"
   from it, and `import` uses the group as the disk's name.
 - Every module is on exactly one disk; rt and takeover are on core only.
@@ -59,7 +59,7 @@ and the numbers stay fixed).
 How the runner uses it:
 - **Which disks.** `--disk-set DIR` uses every `*.adf` in DIR, in name order. Without `--disk-set` and `--adf`,
   `disk/build/set` is used if it exists; otherwise a single `--adf PATH` (built with `make -C disk MODS="rt <modules>"`).
-- **Launches.** Each entry runs every disk as a separate, sequential emulator launch.
+- **Launches.** Each disk of an entry is a separate emulator launch (in parallel with other disks when `--jobs` > 1; see "Launch overhead" below).
   - Each launch holds its own slot and bakes its own copy of the disk.
   - Its config is `configs/<entry>.<disk>.uae`, and its raw files go to `raw/<entry>/<disk>/`.
   - Apart from media, floppy speed and automatic warp policy, the config is identical for every disk.
@@ -226,7 +226,7 @@ Measured: the core disk reaches its pacing ack after 6.6-7.1 s on fast machines 
 1,460 -> 1,397 s. The disks of one machine have the same config apart from the floppy, the serial port and the pacing, so
 `--dump-config` runs once per machine and run (`amiberry_cfg.verify_key`); a disk is baked once per (disk,
 parameters) and copied (`adf.bake` with a cache under the run's temp dir). A boot-warped launch loads the payload
-at turbo drive speed (`SET_FLOPPY_SPEED 0`) and the `pacing` request restores real speed before the first module
+at turbo drive speed (`SET_FLOPPY_SPEED 0`) and the `pacing` request restores the test floppy speed (`SET_FLOPPY_SPEED 800`, or the entry's configured `floppy_speed`) before the first module
 when the disk tests the floppy hardware. The runtime names its mailbox in `hello.mbox`, so the runner reads it
 without scanning chip RAM (the scan stays as the fallback).
 
@@ -247,7 +247,7 @@ matrix would use, or `SKIP: needs ...`.
 
 ### matrix
 ```
-amitorture matrix [--matrix NAME] [--config GLOB ...] [-v] [--json]
+amitorture matrix [--matrix NAME] [--config GLOB ...] [--plan] [-v] [--json]
 amitorture matrix --matrix full --validate --amiberry BIN --kickstarts DIR
 ```
 Lists the entries. `--validate` runs `amiberry --dump-config` on every config without emulating, and prints each
@@ -260,7 +260,7 @@ The matrices (runner/amitorture/matrix.py):
 
 | name | size | contents |
 |---|---|---|
-| bench | 15 | the bench disk; entries and rules in docs/BENCH.md "Running it" |
+| bench | 21 | the bench disk; entries and rules in docs/BENCH.md "Running it" |
 | smoke | 16 | A500 68000 CE, A600 ECS NTSC compat, A1200 68EC020 (+JIT), A3000 68030+68882 MMU compat, A4000 68040 (+JIT), A4000 68060 (+JIT), AROS AGA 68020 |
 | standard | 151 | every model preset (A1000, A500, A500+, A600, A2000, A3000, A4000, A4000T, A1200, CD32 and CDTV booting from CD, AROS ECS/AGA), PAL+NTSC samples, every CPU variant, compat/CE on 020-060, JIT twins of every JIT-capable entry, every JIT sub-option on the A4000 68040, threaded CPU, softfloat (with its JIT twin) on the 68020+68882, 68EC030+68882, 68040 and 68060; MMU configurations (68030/68040/68060 with their MMU in compat/CE, the EC MMU modes `mmu_model=68ec030/68ec040/68ec060`; no JIT twin: the JIT does not support the MMU); one entry per expansion board (below) |
 | full | 583 | every CPU variant (68000, 68010, 68EC020, 68020, 68EC030 (mmu 0 and mmu_model=68ec030), 68030, 68EC040, 68LC040, 68040, 68040 without MMU emulation, 68EC060, 68LC060, 68060, 68060 without MMU emulation) x every FPU it can have (none/68881/68882/internal) x fast/compatible/cycle-exact; 68060 PCR revisions; CE with cpu_multiplier=0; every model x PAL/NTSC; OCS/ECS-Agnus/ECS-Denise/ECS; and for every entry that allows it: JIT default + cachesize 128/16384 + comp_trust{byte,word,long,naddr}=indirect + compfpu off + comp_constjump off + comp_flushmode hard + comp_nf off + comp_catchfault off, threaded CPU, JIT+threaded, softfloat, JIT+softfloat; the MMU configurations and every board entry of standard, plus the full-only boards |
@@ -318,11 +318,12 @@ The matrices (runner/amitorture/matrix.py):
 amitorture run --amiberry BIN --kickstarts DIR [--matrix smoke] [--config GLOB ...] [--set OPT=VAL ...]
                [--adf disk/build/amitorture.adf] [--mode full|quick] [--seed N] [--param KEY=VAL]
                [--disk-set DIR] [--jobs N] [--keep] [--timeout S per disk (600)] [--hang S (120)]
-               [--narrow-budget S (7200)] [--narrow-reruns N (3)] [--narrow-binary BIN ...] [--no-narrow]
-               [--baseline NAME] [--no-repro] [--amiberry-src DIR] [--xfail FILE]
-               [--audio auto|on|off] [--warp off|auto|on] [--plan on|off] [--module-warp auto|off]
-               [--boot-warp on|off] [--ports LO-HI] [--end-action halt|reboot|return] [-q] [--show]
-               [--no-disk] [--selftest] [--out DIR]
+               [--resets N] [--narrow-budget S (7200)] [--narrow-reruns N (3)] [--narrow-binary BIN ...]
+               [--no-narrow] [--baseline NAME] [--bench-baseline DIR] [--pin auto|CPUS|none] [--launches N]
+               [--no-repro] [--amiberry-src DIR] [--xfail FILE] [--audio auto|on|off]
+               [--warp off|auto|on] [--plan on|off] [--module-warp auto|off] [--boot-warp on|off]
+               [--ports LO-HI] [--end-action halt|reboot|return] [-q] [--show] [--no-disk] [--selftest]
+               [--out DIR]
 ```
 - `--out DIR`: the results directory (must not exist yet; default `WORKDIR/results/<time>`).
 - `--end-action`: what the disk does after its last module (default `halt`; the runner stops the emulator itself).
@@ -540,7 +541,9 @@ a duplicate) and serves them in order (`hostreq.py`):
 | `cd32pad` | no injection either; `{"buttons":0}` is acked when `joyport<port>mode=cd32joy` (default port 1; CD32 entries have `joyport1=kbd1`, `joyport1mode=cd32joy`, and no host key is ever pressed, so every button reads released) | released state, or not acked |
 | `wait` | none | acked at once |
 | `pcmcia` | none: Amiberry's IPC has no PCMCIA eject/insert (gayle.cpp reaches it only from the GUI) | not acked |
-| `pacing` | if the boot was warped: `SET_WARP <disk pacing>`, checked with `GET_WARP` (boot warp, "Automatic warp" above) | `warp`, `was`, `switched`; refused (id \| $80000000) if the switch fails |
+| `pacing` | ends a warped boot (`tag="boot"`) or sets per-module pacing (`modpace` flag, `tag=<module>`): `SET_WARP <pacing>`, checked with `GET_WARP`; on boot also restores the disk's test floppy speed (`SET_FLOPPY_SPEED`, e.g. 800, checked with `GET_FLOPPY_SPEED`) when loaded at turbo | `warp`, `was`, `switched`, plus `floppy_speed` (if changed) and `module` (for `modpace`); refused (id \| $80000000) if the switch fails |
+| `bench_longer` | bench disk (`host` flag): checks whether the sizing run reached the host's duration floor (docs/BENCH.md) | ack = double `count`; declined (id \| $80000000) = long enough |
+| `bench_more` | bench disk (`host` flag): checks whether the two fastest repetitions agree within the host's tolerance | ack = run another repetition; declined (id \| $80000000) = done |
 
 - **The ack.** After acting, the runner writes the id to `host_ack` (mailbox+44) with `WRITE_MEM <addr> 4 <id>`
   (put_long, big-endian).
@@ -623,7 +626,7 @@ both ran; exit 1 if there are any.
 ### compare
 ```
 amitorture compare --amiberry OLD --amiberry NEW [--label old --label new] [--config 'bench-68020*'] \
-                   [--repeat 3] [--threshold 2] [--pin 2-5] [--set OPTION=VALUE] [--adf PATH]
+                   [--repeat 3] [--threshold 1.0] [--pin 2-5] [--set OPTION=VALUE] [--adf PATH]
 ```
 A/B performance check of two binaries on the bench disk (default `--matrix bench`): `--repeat` runs of
 `run --jobs 1` per binary, alternating the order, all doing the first launch's work. Verdicts, pinning and output
@@ -752,17 +755,23 @@ The machine-readable files next to it: docs/schema.md §3.
 | file | role |
 |---|---|
 | `cli.py` | commands |
-| `matrix.py` | ROMs, model presets, CPU variants, core modes, JIT variants, the three matrices, twins, narrowing neighbours |
+| `matrix.py` | ROMs, model presets, CPU variants, core modes, JIT variants, the matrices, twins, narrowing neighbours |
+| `romid.py`, `romdb.json` | Kickstart/board ROM identification by CRC32/SHA1 (from Amiberry's ROM table) |
+| `adf.py` | ADF header reading, baking run parameters / bench work plans via `tools/mkadf.py` |
 | `amiberry_cfg.py` | config writer and `--dump-config` validation (differences, DWRITE defaults, fixup reasons) |
 | `runner.py` | Options, Context (temp root, ROMs, isolation guard, slots, jobs), `run_entry`, observation, classification |
 | `emulator.py` | isolated environment, emulator slots (tools/amislot.py), process, IPC, serial |
+| `envinfo.py` | host CPU/board/governor/load context (`host_context` in results) and CPU pinning (`--pin`) |
+| `mailbox.py` | chip-RAM mailbox header parsing, scanning, ring following and heartbeat watchdog |
+| `records.py` | serial/mailbox stream parsing, CRC-32 verification, dual-transport merging and schema checks |
 | `cases.py` | fingerprints (timing stripped), perf values, diff paths, module ids |
-| `parity.py` | twin vs reference comparison |
+| `parity.py`, `parity_observations.py` | twin vs reference comparison and live-clock RTC observation normalization |
 | `xfail.py`, `xfail.json` | known-bug registry |
 | `narrow.py` | narrowing launches (budgeted) and the pure flip/hold analysis |
 | `problems.py` | grouping, docs/cases lookup, repro packs |
 | `codemap.py` | Amiberry code pointers (core table, handler from cpustbl.cpp, subsystems) |
 | `analysis.py` | post-run pipeline for `run` |
+| `bench.py`, `compare.py` | bench host timing/decisions, work plans, `bench diff`, and A/B `compare` |
 | `baseline.py`, `regress.py` | baseline/check data model and commands, `repro` |
 | `report.py` | REPORT.md, summary.json, failures.jsonl, import |
 | `isolation.py` | isolation guard: snapshots of the user's Amiberry dirs, Amiberry processes on the user's real HOME |

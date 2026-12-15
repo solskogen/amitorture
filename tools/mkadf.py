@@ -101,6 +101,14 @@ def parse_hunks(blob):
         pos += 4
         return v
 
+    def get16():
+        nonlocal pos
+        if pos + 2 > len(blob):
+            raise Fail(f"truncated file at offset {pos:#x}")
+        v = struct.unpack_from(">H", blob, pos)[0]
+        pos += 2
+        return v
+
     if get() != HUNK_HEADER:
         raise Fail("not an AmigaOS executable (no HUNK_HEADER)")
     while True:                       # resident library names (must be none)
@@ -150,7 +158,10 @@ def parse_hunks(blob):
                 if n > h.alloc:
                     raise Fail(f"hunk {cur}: {n} data bytes but header allocates {h.alloc}")
         elif typ == HUNK_NAME:
-            pos += get() * 4
+            n = get() * 4
+            if pos + n > len(blob):
+                raise Fail(f"HUNK_NAME truncated at offset {pos:#x}")
+            pos += n
         elif typ == HUNK_RELOC32:
             if h is None:
                 raise Fail("HUNK_RELOC32 before any hunk")
@@ -166,32 +177,35 @@ def parse_hunks(blob):
                 raise Fail("HUNK_RELOC32SHORT before any hunk")
             words = 0
             while True:
-                n = struct.unpack_from(">H", blob, pos)[0]
-                pos += 2
+                n = get16()
                 words += 1
                 if n == 0:
                     break
-                target = struct.unpack_from(">H", blob, pos)[0]
-                pos += 2
+                target = get16()
                 words += 1
                 for _ in range(n):
-                    h.relocs.append((struct.unpack_from(">H", blob, pos)[0], target))
-                    pos += 2
+                    h.relocs.append((get16(), target))
                     words += 1
             if words & 1:
-                pos += 2
+                get16()
         elif typ == HUNK_SYMBOL:
             while True:
                 n = get()
                 if n == 0:
                     break
-                name = blob[pos:pos + (n & 0xFFFFFF) * 4].rstrip(b"\0").decode("latin-1")
-                pos += (n & 0xFFFFFF) * 4
+                nbytes = (n & 0xFFFFFF) * 4
+                if pos + nbytes > len(blob):
+                    raise Fail(f"HUNK_SYMBOL truncated at offset {pos:#x}")
+                name = blob[pos:pos + nbytes].rstrip(b"\0").decode("latin-1")
+                pos += nbytes
                 val = get()
                 if h is not None:
                     h.symbols[name] = val
         elif typ == HUNK_DEBUG:
-            pos += get() * 4
+            n = get() * 4
+            if pos + n > len(blob):
+                raise Fail(f"HUNK_DEBUG truncated at offset {pos:#x}")
+            pos += n
         elif typ == HUNK_END:
             if h is None:
                 raise Fail("HUNK_END without a hunk")
@@ -360,9 +374,10 @@ def apply_param(params, item):
     elif key in ("end_action", "end"):
         params["end_action"] = END_ACTIONS[val.lower()] if val.lower() in END_ACTIONS else parse_num(val)
     elif key == "flags":
-        if val and all(p in FLAG_BITS for p in val.replace("+", ",").split(",")):
+        parts = [p.strip().lower() for p in val.replace("+", ",").split(",")]
+        if val and all(p in FLAG_BITS for p in parts):
             params["flags"] = 0
-            for p in val.replace("+", ",").split(","):
+            for p in parts:
                 params["flags"] |= FLAG_BITS[p]
         else:
             params["flags"] = parse_num(val)
@@ -500,12 +515,12 @@ def load_plan(spec):
         raise Fail(f"{spec}: expected an object with an \"entries\" list")
     out, seen = [], set()
     for e in j.get("entries", []):
-        if not isinstance(e, dict) or not isinstance(e.get("id"), int):
+        if not isinstance(e, dict) or isinstance(e.get("id"), bool) or not isinstance(e.get("id"), int):
             raise Fail(f"{spec}: every entry needs an integer \"id\"")
         i, n = e["id"], e.get("count", 0)
         if not 0 < i <= 0xFFFF or i in seen:
             raise Fail(f"{spec}: bad or repeated id {i}")
-        if not isinstance(n, int) or not 0 <= n <= 0xFFFFFFFF:
+        if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= 0xFFFFFFFF:
             raise Fail(f"{spec}: id {i}: bad count {n!r}")
         seen.add(i)
         out.append((i, PLAN_SKIP if e.get("skip") else 0, n))
@@ -519,16 +534,18 @@ def patch_plan(adf, spec):
     off = struct.unpack_from(">I", adf, HDR_OFF + PLAN_PTR_OFF)[0]
     if not off:
         raise Fail("this disk has no work plan (not a bench disk)")
+    code, nrel, data = (struct.unpack_from(">I", adf, HDR_OFF + o)[0] for o in (8, 16, 40))
+    alloc = struct.unpack_from(">I", adf, HDR_OFF + 32)[0]
+    nbytes = alloc + data + nrel * 4
     at = BLOB_OFF + off
+    if off + PLAN_SIZE > alloc + data or at + PLAN_SIZE > len(adf) or BLOB_OFF + nbytes > len(adf):
+        raise Fail(f"work plan at blob offset {off:#x} is out of bounds")
     if adf[at:at + 4] != b"PLAN":
         raise Fail(f"no work plan at blob offset {off:#x}")
     entries, flags = load_plan(spec)
     body = b"".join(struct.pack(PLAN_ENTRY, *e) for e in entries).ljust(PLAN_MAX * 8, b"\0")
     crc = zlib.crc32(body[:len(entries) * 8]) & 0xFFFFFFFF
     adf[at:at + PLAN_SIZE] = struct.pack(PLAN_HDR, b"PLAN", 1, len(entries), flags, 0, crc) + body
-    code, nrel, data = (struct.unpack_from(">I", adf, HDR_OFF + o)[0] for o in (8, 16, 40))
-    alloc = struct.unpack_from(">I", adf, HDR_OFF + 32)[0]
-    nbytes = alloc + data + nrel * 4
     struct.pack_into(">I", adf, HDR_OFF + 28, zlib.crc32(adf[BLOB_OFF:BLOB_OFF + nbytes]) & 0xFFFFFFFF)
 
 
@@ -538,6 +555,8 @@ def read_plan(adf):
     if not off:
         return None
     at = BLOB_OFF + off
+    if at + PLAN_SIZE > len(adf):
+        return off, 0, 0, None, False
     magic, ver, n, flags, _, crc = struct.unpack_from(PLAN_HDR, adf, at)
     if magic != b"PLAN" or n > PLAN_MAX:
         return off, ver, flags, None, False
@@ -550,6 +569,9 @@ def repatch(args):
     with open(args.input, "rb") as f:
         adf = bytearray(f.read())
     check_adf_basic(adf)
+    ver = struct.unpack_from(">I", adf, HDR_OFF + 4)[0]
+    if ver != HDR_VERSION:
+        raise Fail(f"header version {ver}, expected {HDR_VERSION}")
     if args.plan:
         patch_plan(adf, args.plan)
     p = unpack_params(adf[HDR_OFF + 64:HDR_OFF + 128]) or default_params()
@@ -603,8 +625,9 @@ def dump(path):
         print("params        (absent: defaults)")
     else:
         mode = {v: k for k, v in MODES.items()}.get(p["mode"], "?")
+        floppy = "turbo" if p["floppy"] == FLOPPY_TURBO else str(p["floppy"])
         print(f"params        mode={p['mode']}({mode}) seed={p['seed']} end_action={p['end_action']} "
-              f"flags={p['flags']:#x} baud={p['baud']} modules={p['modules']:#018x}")
+              f"flags={p['flags']:#x} baud={p['baud']} modules={p['modules']:#018x} floppy={floppy}")
     if ver != HDR_VERSION:
         errors.append(f"header version {ver}, expected {HDR_VERSION}")
         for e in errors:
@@ -663,8 +686,8 @@ def dump(path):
                 print(f"  id {i:5d}  {'skip' if f & PLAN_SKIP else f'count {n}' if n else 'size'}")
             if not ok:
                 errors.append("work plan CRC mismatch")
-            if off + PLAN_SIZE > nbytes:
-                errors.append("work plan extends beyond the blob")
+            if off + PLAN_SIZE > alloc + data:
+                errors.append("work plan extends beyond the payload data")
     if any(adf[BLOB_OFF + code:BLOB_OFF + alloc]):
         errors.append("code padding not zero")
     if any(adf[BLOB_OFF + nbytes:BLOB_OFF + sectors * SECTOR]):

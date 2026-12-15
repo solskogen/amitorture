@@ -218,9 +218,10 @@ Compare `chip_*` and `copper_load` with `mem_read_chip`, which runs with the dis
 
 ### Score (`bench_score`, module 44)
 
-The last module runs nothing. It turns the results of the blocks before it into absolute
-numbers, sends them as one `score` record, and shows them at the bottom of the screen, like
-xsysinfo. There is no reference machine.
+This module runs no timing blocks (`bench_chip`, module 45, runs after it and does not feed into
+the score). It turns the results of the blocks before it into absolute numbers, sends them as one
+`score` record, and shows them at the bottom of the screen, like xsysinfo. There is no reference
+machine.
 
 | Number | From |
 |---|---|
