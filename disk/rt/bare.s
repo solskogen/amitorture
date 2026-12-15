@@ -331,12 +331,14 @@ isr_common:
 	move.l	d0,-(sp)		; this level's pending bits only
 	jsr	(a0)
 	addq.l	#4,sp
+	tst.w	$dff01e			; drain posted INTREQ write on 040/060 before RTE
 .done:	movem.l	(sp)+,d0-d1/a0-a1
 	rte
 .spurious:
 	; a request on this level nobody hooked: clear only this level's bits
 	move.w	d0,$dff09c
 	move.w	d0,$dff09c
+	tst.w	$dff01e
 	movem.l	(sp)+,d0-d1/a0-a1
 	rte
 

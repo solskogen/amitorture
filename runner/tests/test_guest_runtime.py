@@ -44,7 +44,7 @@ static const struct module module = { "copper", 13 }, *cur = &module;
 static const char *const st_names[] = { "pass", "fail", "skip", "untestable" };
 static ULONG m_pass, m_fail, m_skip, m_untestable, case_no;
 static ULONG amt_n_pass, amt_n_fail, amt_n_skip, amt_n_untestable, amt_n_aborted;
-static ULONG amt_wd_hard = 100, wd_limit = 60000;
+static ULONG amt_wd_hard = 100, wd_limit = 60000, wd_hard_limit = 60000;
 static UWORD amt_wd_armed = 1;
 static int bare_active = 1, fatal_quarantine, disabled, forbidden;
 #define MBOX_STATE_ABORTED 3

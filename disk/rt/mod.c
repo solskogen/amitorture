@@ -18,6 +18,8 @@
  */
 #include <proto/exec.h>
 #include <exec/memory.h>
+#include <exec/resident.h>
+#include <graphics/gfxbase.h>
 #include <libraries/configvars.h>
 #include <stdint.h>
 #include "mod.h"
@@ -69,6 +71,7 @@ static volatile struct ConfigDev *board_claims[AMT_PROBE_BOARDS_MAX];
 static volatile int fatal_quarantine;
 static ULONG rng;
 static ULONG wd_limit;
+static ULONG wd_hard_limit;
 
 /* ------------------------------------------------------------ helpers */
 int amt_on_return(void (*fn)(void))
@@ -313,8 +316,12 @@ ULONG amt_ticks(void)
 {
     static ULONG last;
     ULONG f1, f2, v, h, t;
-    UWORD req;
+    UWORD req, sr = 0;
     ULONG lines = amt_probe_result.pal ? 313 : 263;
+    if (bare_active) {
+        sr = amt_get_sr();
+        amt_set_sr(sr | 0x0700);
+    }
     do {
         ULONG b;
         f1 = amt_frames;
@@ -334,7 +341,11 @@ ULONG amt_ticks(void)
     t = amt_lines_cck(f1 * lines + v) + h;
     if ((LONG)(t - last) < 0)
         t = last;
-    return last = t;
+    else
+        last = t;
+    if (bare_active)
+        amt_set_sr(sr);
+    return t;
 }
 
 void amt_watchdog_kick(void)
@@ -461,13 +472,13 @@ int amt_request3(const char *what, const char *tag, const char *args_json, ULONG
     static ULONG req_id;
     ULONG id = ++req_id, frames = 0, lastv = 0;
     json_begin("request");
-    json_int("id", (long)id);
+    json_uint("id", id);
     json_str("what", what);
     json_str("tag", tag ? tag : "");
     if (args_json)
         json_raw("args", args_json);
     json_end();
-    if (!amt_mbox)
+    if (!amt_mbox || !timeout_frames)
         return 0;
     while (amt_mbox->host_ack != id) {
         /* the host says it cannot do this (CONTRACT §13: id | $80000000):
@@ -488,9 +499,9 @@ void amt_perf_hz(const char *name, ULONG ops, ULONG ticks, ULONG hz, const char 
     json_begin("perf");
     json_str("mod", cur ? cur->name : "?");
     json_str("name", name);
-    json_int("ops", (long)ops);
-    json_int("ticks", (long)ticks);
-    json_int("tick_hz", (long)hz);
+    json_uint("ops", ops);
+    json_uint("ticks", ticks);
+    json_uint("tick_hz", hz);
     json_str("unit", unit);
     json_end();
 }
@@ -507,10 +518,10 @@ static void emit_mod(const struct amt_module *m, int begin)
     json_int("id", m->id);
     json_str("ev", begin ? "begin" : "end");
     if (!begin) {
-        json_int("pass", (long)m_pass);
-        json_int("fail", (long)m_fail);
-        json_int("skip", (long)m_skip);
-        json_int("untestable", (long)m_untestable);
+        json_uint("pass", m_pass);
+        json_uint("fail", m_fail);
+        json_uint("skip", m_skip);
+        json_uint("untestable", m_untestable);
     }
     json_end();
 }
@@ -612,10 +623,11 @@ static void report_abort(int code)
         if (amt_wd_hard == 0) {
             json_str("why", "watchdog: the module ran past its hard time limit (stuck in a loop that keeps "
                      "reporting progress, e.g. a hot loop or a request wait that never ends)");
+            json_uint("limit_frames", wd_hard_limit);
         } else {
             json_str("why", "watchdog: the module did not finish or report a case in time");
+            json_uint("limit_frames", wd_limit);
         }
-        json_int("limit_frames", (long)wd_limit);
     } else if (code == AMT_ABORT_UNEXPECTED) {
         json_str("why", "unexpected exception: hit the runtime catch-all vector");
         json_arr("frame");
@@ -626,7 +638,7 @@ static void report_abort(int code)
         json_str("why", "module called amt_abort()");
         json_int("code", code);
     }
-    json_int("after_case", (long)case_no);
+    json_uint("after_case", case_no);
     amt_case_close();
 }
 
@@ -648,6 +660,7 @@ struct amt_cpustate {
 };
 ULONG amt_cs_cacr_get(void);
 void  amt_cs_cacr_set(ULONG v);
+void  amt_cs_cacr_restore_040(ULONG v, long is060);
 void  amt_cs_cpusha(void);
 ULONG amt_cs_pcr_get(void);
 void  amt_cs_pcr_set(ULONG v);
@@ -672,9 +685,10 @@ static void cpu_save(struct amt_cpustate *s)
         s->cacr = amt_cs_cacr_get();
     if (f == 60)
         s->pcr = amt_cs_pcr_get();
-    if (f == 30)
-        amt_cs_mmu030_save(s, AMT_MMU());
-    else if (f >= 40)
+    if (f == 30) {
+        if (AMT_MMU())
+            amt_cs_mmu030_save(s, 1);
+    } else if (f >= 40)
         amt_cs_mmu040_save(s, AMT_MMU());
     if (has_fpu())
         amt_cs_fpu_save(s);
@@ -684,18 +698,21 @@ static void cpu_restore(const struct amt_cpustate *s, int fpu)
 {
     int f = cpu_fam();
     if (f >= 40)
-        amt_cs_cpusha();                /* write back dirty lines first */
-    if (f == 30)
-        amt_cs_mmu030_restore(s, AMT_MMU());
-    else if (f >= 40)
+        amt_cs_cpusha();                /* write back dirty lines before MMU change */
+    if (f == 30) {
+        if (AMT_MMU())
+            amt_cs_mmu030_restore(s, 1);
+    } else if (f >= 40)
         amt_cs_mmu040_restore(s, AMT_MMU());
     if (f == 60)
         amt_cs_pcr_set(s->pcr);
-    if (f >= 20) {
+    if (f >= 40) {
+        /* 040/060: atomic push (+ cinva if DPI) + movec cacr with no stack
+         * writes in between, plus CABC if EBC is set on 060 */
+        amt_cs_cacr_restore_040(s->cacr, f == 60);
+    } else if (f >= 20) {
         /* 020/030: also clear the caches (CI bit 3, CD bit 11) */
-        amt_cs_cacr_set(f < 40 ? (s->cacr | 0x0808UL) : s->cacr);
-        if (f >= 40)
-            amt_cs_cpusha();
+        amt_cs_cacr_set(s->cacr | 0x0808UL);
     }
     if (fpu)
         amt_cs_fpu_restore(s);
@@ -738,6 +755,12 @@ static void chip_module_policy(void)
 {
     CREG(0x024) = 0x4000;               /* DSKLEN: disk DMA off */
     CREG(0x024) = 0x4000;
+    CREG(0x02e) = 0;                    /* COPCON: clear CDANG */
+    CREG(0x104) = 0;                    /* BPLCON2 */
+    if (amt_probe_result.ecs_denise)
+        CREG(0x106) = 0x0c00;           /* BPLCON3: ECS/AGA default */
+    if (amt_probe_result.ecs_agnus)
+        CREG(0x1dc) = amt_probe_result.pal ? 0x0020 : 0x0000;   /* BEAMCON0 */
     if (amt_probe_result.chipset && amt_probe_result.chipset[0] == 'A')
         CREG(0x1fc) = 0;                /* FMODE */
     if (gfx_copinit) {
@@ -753,7 +776,7 @@ static void find_copinit(void)
     struct Node *n;
     for (n = SysBase->LibList.lh_Head; n && n->ln_Succ; n = n->ln_Succ)
         if (n->ln_Name && cia_streq(n->ln_Name, "graphics.library")) {
-            gfx_copinit = *(ULONG *)((UBYTE *)n + 0x26);
+            gfx_copinit = (ULONG)((struct GfxBase *)n)->copinit;
             return;
         }
 }
@@ -764,6 +787,33 @@ static void bare_reset_env(void)
     int i;
     amt_set_sr(0x2700);
     CREG(R_INTENA) = 0x7fff;
+    /* Drain an in-flight blit before clearing DMACON: on real Agnus,
+     * clearing DMAEN/BLTEN freezes an active blit with BBUSY = 1 forever.
+     * Read DMACONR twice first (old Agnus BBUSY pipeline delay). */
+    (void)CREG(R_DMACONR);
+    if (CREG(R_DMACONR) & 0x4000) {
+        ULONG frames = 0, lastv = amt_beam() >> 8, stall = 0;
+        CREG(R_DMACON) = 0x01bf;        /* stop non-blitter DMA (e.g. copper restarting blits) */
+        CREG(R_DMACON) = 0x8240;        /* SET | DMAEN | BLTEN */
+        while (CREG(R_DMACONR) & 0x4000) {
+            ULONG v = amt_beam() >> 8;
+            if (v != lastv) {
+                if (v + 100 < lastv)
+                    frames++;
+                lastv = v;
+                stall = 0;
+            } else {
+                stall++;
+            }
+            if (frames >= 25 || stall >= 2000000UL) {
+                if (!fatal_quarantine) {
+                    amt_log("bare_reset_env: blitter stuck busy (BBUSY=1)");
+                    amt_abort_fatal(AMT_ABORT_USER);
+                }
+                break;
+            }
+        }
+    }
     CREG(R_DMACON) = 0x7fff;
     CREG(R_INTREQ) = 0x7fff;
     CREG(R_INTREQ) = 0x7fff;
@@ -818,7 +868,8 @@ static void run_module(const struct amt_module *m)
             wd_limit *= 10;
         /* hard limit for the whole module: 30 min (x4 with AMT_MF_LONG);
          * catches a module stuck in a loop that keeps kicking the watchdog */
-        amt_wd_hard = (amt_probe_result.pal ? 50UL : 60UL) * 1800UL * ((m->flags & AMT_MF_LONG) ? 4 : 1);
+        wd_hard_limit = (amt_probe_result.pal ? 50UL : 60UL) * 1800UL * ((m->flags & AMT_MF_LONG) ? 4 : 1);
+        amt_wd_hard = wd_hard_limit;
         amt_watchdog_kick();
         amt_wd_armed = 1;
         code = amt_try(bare_body);
@@ -868,11 +919,11 @@ static void bare_super(void)
     amt_set_sr(0x2700);
     CREG(R_INTENA) = 0x7fff;
     CREG(R_INTREQ) = 0x0070;          /* drop our level-3 leftovers */
-    cpu_restore(&os_cpu, has_fpu());
     chip_module_policy();
     cia_restore(&os_ciab);
     cia_restore(&os_ciaa);
     takeover_restore(&saved);
+    cpu_restore(&os_cpu, has_fpu());
     bare_active = 0;
     vbr_tab = 0;
 }
@@ -908,12 +959,24 @@ static int name_in(struct List *l, const char *name)
     return 0;
 }
 
+static int in_rom(ULONG addr)
+{
+    return (addr >= 0x00f80000UL && addr < 0x01000000UL) ||
+           (addr >= 0x00e00000UL && addr < 0x00e80000UL);
+}
+
 static int rom_dev(const char *name)
 {
     struct Node *n;
+    struct Resident *rt;
     for (n = SysBase->DeviceList.lh_Head; n && n->ln_Succ; n = n->ln_Succ)
-        if (n->ln_Name && cia_streq(n->ln_Name, name) && (ULONG)n >= 0x00f80000UL && (ULONG)n < 0x01000000UL)
-            return 1;
+        if (n->ln_Name && cia_streq(n->ln_Name, name)) {
+            if (in_rom((ULONG)n->ln_Name))
+                return 1;
+            rt = FindResident((CONST_STRPTR)name);
+            if (rt && in_rom((ULONG)rt))
+                return 1;
+        }
     return 0;
 }
 
@@ -922,13 +985,16 @@ static int n_ide;
 
 static void find_ide(void)
 {
-    int gayle = name_in(&SysBase->ResourceList, "card.resource") || name_in(&SysBase->MemList, "card.resource");
+    int gayle;
     n_ide = 0;
+    Forbid();
+    gayle = name_in(&SysBase->ResourceList, "card.resource");
     if (gayle)
         ide_alt[n_ide++] = 0x00da101aUL;
     else if (amt_probe_result.chipset && amt_probe_result.chipset[0] == 'A' &&
              (name_in(&SysBase->DeviceList, "ata.device") || rom_dev("scsi.device")))
         ide_alt[n_ide++] = 0x00dd303aUL;
+    Permit();
 }
 
 static const char *hw_busy(int cli)

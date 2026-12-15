@@ -60,7 +60,8 @@ struct amt_header {
     ULONG data_size;         /* segment 1 stored bytes */
     ULONG data_sectors;
     ULONG data_alloc;        /* segment 1 */
-    ULONG pad[3];
+    ULONG plan_offset;       /* offset 52: frozen work plan (bench) */
+    ULONG pad[2];
     struct amt_params params;    /* offset 64 */
     char  build_id[64];          /* offset 128 */
     UBYTE rest[512 - 192];
@@ -143,6 +144,7 @@ void json_str(const char *key, const char *val);
 void json_hex(const char *key, ULONG val);      /* 8 lowercase hex digits */
 void json_hexn(const char *key, ULONG val, int digits);
 void json_int(const char *key, long val);
+void json_uint(const char *key, ULONG val);
 void json_bool(const char *key, int val);       /* emitted as 0/1 */
 void json_raw(const char *key, const char *json); /* verbatim JSON value */
 void json_obj(const char *key);                 /* opens { */

@@ -9,16 +9,41 @@ void amt_probe(struct amt_probe *p)
 {
     UWORD a = SysBase->AttnFlags;
     struct MemHeader *mh;
-    ULONG id;
+    ULONG id, i;
+    UBYTE *z = (UBYTE *)p;
 
-    p->cpu = (a & AFF_68060) ? "68060" : (a & AFF_68040) ? "68040" : (a & AFF_68030) ? "68030" :
-             (a & AFF_68020) ? "68020" : (a & AFF_68010) ? "68010" : "68000";
+    for (i = 0; i < sizeof(*p); i++)
+        z[i] = 0;
+
+    if (a & AFF_68060) {
+        p->cpu = "68060"; p->cpu_id = AMT_CPU_68060; p->cpu_family = 60;
+    } else if (a & AFF_68040) {
+        p->cpu = "68040"; p->cpu_id = AMT_CPU_68040; p->cpu_family = 40;
+    } else if (a & AFF_68030) {
+        p->cpu = "68030"; p->cpu_id = AMT_CPU_68030; p->cpu_family = 30;
+    } else if (a & AFF_68020) {
+        p->cpu = "68020"; p->cpu_id = AMT_CPU_68020; p->cpu_family = 20;
+    } else if (a & AFF_68010) {
+        p->cpu = "68010"; p->cpu_id = AMT_CPU_68010; p->cpu_family = 10;
+    } else {
+        p->cpu = "68000"; p->cpu_id = AMT_CPU_68000; p->cpu_family = 0;
+    }
     p->cpu_rev = -1;
-    p->fpu = (a & (AFF_68040 | AFF_68060)) && (a & AFF_FPU40) ? ((a & AFF_68060) ? "68060" : "68040") :
-             (a & AFF_68882) ? "68882" : (a & AFF_68881) ? "68881" : "none";
+    if ((a & AFF_68060) && (a & AFF_FPU40)) {
+        p->fpu = "68060"; p->fpu_id = AMT_FPU_68060;
+    } else if ((a & AFF_68040) && (a & AFF_FPU40)) {
+        p->fpu = "68040"; p->fpu_id = AMT_FPU_68040;
+    } else if (a & AFF_68882) {
+        p->fpu = "68882"; p->fpu_id = AMT_FPU_68882;
+    } else if (a & AFF_68881) {
+        p->fpu = "68881"; p->fpu_id = AMT_FPU_68881;
+    } else {
+        p->fpu = "none"; p->fpu_id = AMT_FPU_NONE;
+    }
     p->fpu_frame = 0;
     p->mmu = 0;
     p->addr24 = (a & AFF_68020) ? 0 : 1;
+    p->addr24_known = 0;
     p->vbr = 0;
     p->cacr = 0;
     p->exec_attn = a;
@@ -27,7 +52,7 @@ void amt_probe(struct amt_probe *p)
     p->rom_base = (ULONG)SysBase->LibNode.lib_IdString >= 0xfc0000UL && p->kick_ver < 36
                   ? 0xfc0000UL : ((ULONG)SysBase->LibNode.lib_IdString & 0xfff80000UL);
 
-    id = CREG(R_VPOSR) >> 8 & 0x7f;
+    id = (CREG(R_VPOSR) >> 8) & 0x7f;
     p->agnus_id = id;
     p->ecs_agnus = (id & 0x20) ? 1 : 0;
     p->denise_id = 0xffff;   /* not probed by the stub */
@@ -53,4 +78,32 @@ void amt_probe(struct amt_probe *p)
     }
     Permit();
     p->n_boards = 0;
+}
+
+void amt_probe_with_claims(struct amt_probe *p, int retain_boards)
+{
+    (void)retain_boards;
+    amt_probe(p);
+}
+
+void amt_probe_release_boards(struct amt_probe *p)
+{
+    if (!p)
+        return;
+    p->board_library = 0;
+    p->board_list = 0;
+}
+
+int amt_probe_json(const struct amt_probe *p, char *buf, int len)
+{
+    (void)p;
+    if (len < 3) {
+        if (len > 0)
+            buf[0] = 0;
+        return -1;
+    }
+    buf[0] = '{';
+    buf[1] = '}';
+    buf[2] = 0;
+    return 2;
 }

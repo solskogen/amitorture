@@ -48,8 +48,8 @@ static void emit_hello(void)
     json_str("build", build);
     if (amt_mbox)
         json_hex("mbox", (ULONG)amt_mbox);   /* the host follows it without scanning chip RAM */
-    json_int("mode", (long)amt_par.mode);
-    json_int("seed", (long)amt_par.seed);
+    json_uint("mode", amt_par.mode);
+    json_uint("seed", amt_par.seed);
     json_obj("policy");
     json_str("integer", (amt_par.flags & AMT_F_INTCOMPAT) ? "compat" : "strict");
     json_str("fpu", (amt_par.flags & AMT_F_FPUCOMPAT) ? "compat" : "strict");
@@ -93,12 +93,12 @@ int amt_main(void)
         amt_n_aborted++;
 
     json_begin("done");
-    json_int("pass", (long)amt_n_pass);
-    json_int("fail", (long)amt_n_fail);
-    json_int("skip", (long)amt_n_skip);
-    json_int("untestable", (long)amt_n_untestable);
-    json_int("aborted", (long)amt_n_aborted);
-    json_int("records", (long)json_records() + 1);   /* including this one */
+    json_uint("pass", amt_n_pass);
+    json_uint("fail", amt_n_fail);
+    json_uint("skip", amt_n_skip);
+    json_uint("untestable", amt_n_untestable);
+    json_uint("aborted", amt_n_aborted);
+    json_uint("records", json_records() + 1);   /* including this one */
     json_end();
     mbox_set_state(MBOX_STATE_DONE);
     screen_finish(amt_n_fail, amt_n_aborted);

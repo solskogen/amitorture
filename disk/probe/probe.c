@@ -91,7 +91,7 @@ static void how_d(LONG v)
 {
     char t[12];
     int i = 11;
-    ULONG u = v < 0 ? (ULONG)-v : (ULONG)v;
+    ULONG u = v < 0 ? 0UL - (ULONG)v : (ULONG)v;
     t[i] = 0;
     do {
         t[--i] = (char)('0' + u % 10);
@@ -416,10 +416,15 @@ static void probe_cpu(UWORD attn)
         } else if (fam == 60) {
             P->fpu_id = AMT_FPU_68060;
         } else {
-            fsz = (frame >> 16) & 0xff;
-            P->fpu_id = fsz == 0x18 ? AMT_FPU_68881 : AMT_FPU_68882;
-            how(fsz == 0x18 ? "fsave:0x18 68881" : fsz == 0x38 ? "fsave:0x38 68882"
-                                                              : "fsave:size? 68882");
+            if ((frame >> 24) == 0) {
+                P->fpu_id = (attn & AFF_68882) ? AMT_FPU_68882 : AMT_FPU_68881;
+                how("fsave:null-frame fallback");
+            } else {
+                fsz = (frame >> 16) & 0xff;
+                P->fpu_id = fsz == 0x18 ? AMT_FPU_68881 : AMT_FPU_68882;
+                how(fsz == 0x18 ? "fsave:0x18 68881" : fsz == 0x38 ? "fsave:0x38 68882"
+                                                                  : "fsave:size? 68882");
+            }
         }
     }
 
@@ -946,7 +951,7 @@ static void jint(struct jw *w, const char *k, LONG v)
 {
     char t[12];
     int i = 11;
-    ULONG u = v < 0 ? (ULONG)-v : (ULONG)v;
+    ULONG u = v < 0 ? 0UL - (ULONG)v : (ULONG)v;
     t[i] = 0;
     do {
         t[--i] = (char)('0' + u % 10);
@@ -954,6 +959,19 @@ static void jint(struct jw *w, const char *k, LONG v)
     } while (u && i > 1);
     if (v < 0)
         t[--i] = '-';
+    jkey(w, k);
+    jraw(w, t + i);
+}
+
+static void juint(struct jw *w, const char *k, ULONG u)
+{
+    char t[12];
+    int i = 11;
+    t[i] = 0;
+    do {
+        t[--i] = (char)('0' + u % 10);
+        u /= 10;
+    } while (u && i > 0);
     jkey(w, k);
     jraw(w, t + i);
 }
@@ -1027,7 +1045,7 @@ int amt_probe_json(const struct amt_probe *p, char *buf, int len)
         jhex(&w, "lower", m->lower, 8);
         jhex(&w, "upper", m->upper, 8);
         jhex(&w, "attr", m->attr, 4);
-        jint(&w, "free", (LONG)m->free);
+        juint(&w, "free", m->free);
         jclose(&w, '}');
     }
     jclose(&w, ']');
@@ -1036,11 +1054,11 @@ int amt_probe_json(const struct amt_probe *p, char *buf, int len)
     for (i = 0; i < n; i++) {
         const struct amt_probe_board *b = &p->boards[i];
         jopen(&w, 0, '{');
-        jint(&w, "man", (LONG)b->man);
-        jint(&w, "prod", (LONG)b->prod);
+        juint(&w, "man", b->man);
+        juint(&w, "prod", b->prod);
         jhex(&w, "addr", b->addr, 8);
-        jint(&w, "size", (LONG)b->size);
-        jint(&w, "flags", (LONG)b->flags);
+        juint(&w, "size", b->size);
+        juint(&w, "flags", b->flags);
         jclose(&w, '}');
     }
     jclose(&w, ']');

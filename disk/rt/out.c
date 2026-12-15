@@ -318,10 +318,18 @@ void json_int(const char *key, long val)
     put_key(key);
     if (val < 0) {
         put('-');
-        amt_utoa(num, (ULONG)-val);
+        amt_utoa(num, 0UL - (ULONG)val);
     } else {
         amt_utoa(num, (ULONG)val);
     }
+    puts_raw(num);
+}
+
+void json_uint(const char *key, ULONG val)
+{
+    char num[12];
+    put_key(key);
+    amt_utoa(num, val);
     puts_raw(num);
 }
 
@@ -359,9 +367,6 @@ void json_arr_end(void) { close_nest(); }
 static void send_line(void)
 {
     ULONG crc;
-    while (depth > 0)        /* tolerate a missing close */
-        close_nest();
-    put('}');
     crc = crc32_update(0, line, llen);
     /* LINE_MAX leaves room for the suffix */
     line[llen++] = ' ';
@@ -383,6 +388,9 @@ static void send_line(void)
 
 void json_end(void)
 {
+    while (depth > 0)        /* tolerate a missing close */
+        close_nest();
+    put('}');
     if (overflow) {
         /* the record did not fit: replace it with a log record */
         char num[12];
@@ -392,6 +400,7 @@ void json_end(void)
         amt_utoa(num, seq);
         puts_raw(num);
         puts_raw(")\"");
+        put('}');
     }
     send_line();
 }

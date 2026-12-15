@@ -84,60 +84,96 @@ static inline void cia_wr(volatile UBYTE *c, UWORD reg, UBYTE v)
     __asm__ volatile("move.b %1,%0" : "=m"(c[reg]) : "d"(v) : "memory");
 }
 
-/* a running timer: read hi, lo, hi until the two hi reads agree */
+/* a running timer: read hi, lo, hi until the two hi reads agree (bounded) */
 static inline UWORD cia_timer(volatile UBYTE *c, UWORD lo, UWORD hi)
 {
     UBYTE h1, l, h2;
+    int tries = 0;
     do {
         h1 = cia_rd(c, hi);
         l = cia_rd(c, lo);
         h2 = cia_rd(c, hi);
-    } while (h1 != h2);
+    } while (h1 != h2 && ++tries < 1024);
     return (UWORD)((h1 << 8) | l);
 }
 
-/* Colour clocks since takeover, like amt_ticks(), but (a) corrected for
- * the window between the beam wrapping to line 0 and the VERTB handler
- * counting the frame (amt_ticks() goes back by a whole frame there, and
- * an unsigned "now - t0 > timeout" then expires at once), and (b) clamped
- * to be monotonic. Needs VERTB serviced at least once per frame. */
 /* Beam position from one VHPOSR read, with V8-V10 from VPOSR read before
  * and after it: V8 lives in another register, so reading VPOSR and VHPOSR
  * once each tears when the beam crosses line 255->256 (V8=0 with VHPOSR's
  * V7-V0 already 0: line 0) or 312->0 (line 256). Retried until both VPOSR
- * reads agree, so the pair belongs to the VHPOSR sample. */
+ * reads agree (bounded), so the pair belongs to the VHPOSR sample. */
 static ULONG __attribute__((unused)) cia_beam(ULONG *hp)
 {
     UWORD p1, hv, p2;
+    int tries = 0;
     do {
         p1 = CREG(R_VPOSR);
         hv = CREG(R_VHPOSR);
         p2 = CREG(R_VPOSR);
-    } while ((p1 ^ p2) & 7);
+    } while (((p1 ^ p2) & 7) && ++tries < 1024);
     if (hp)
         *hp = hv & 0xff;
     return ((ULONG)(p1 & 7) << 8) | (hv >> 8);
 }
 
+/* Monotonic colour-clock counter that works both when VERTB is running
+ * (tracks amt_frames across long gaps between calls) AND when VERTB is
+ * masked or not yet installed (tracks VPOSR/VHPOSR beam wraps directly,
+ * e.g. at SR=$2700 during bare_super() cia_save/cia_restore). */
+static ULONG cia_now_frames __attribute__((unused));
+static ULONG cia_now_amt_f __attribute__((unused));
+static ULONG cia_now_lastv __attribute__((unused));
 static ULONG cia_last_now __attribute__((unused));
+static UBYTE cia_now_init __attribute__((unused));
+static UBYTE cia_now_ahead __attribute__((unused));
+
 static ULONG __attribute__((unused)) cia_now(void)
 {
-    ULONG f1, f2, v, h, t;
-    UWORD rq;
+    ULONG f, df, v, h, t;
+    UWORD rq, sr;
     ULONG lines = amt_probe_result.pal ? 313 : 263;
-    do {
-        f1 = amt_frames_now();
-        rq = CREG(R_INTREQR);
-        v = cia_beam(&h);
-        f2 = amt_frames_now();
-    } while (f1 != f2);
-    if ((rq & 0x0020) && v < lines / 2)
-        f1++;
-    t = (f1 * lines + v) * 227UL + h;
+    sr = amt_get_sr();
+    amt_set_sr(sr | 0x0700);
+    f = amt_frames_now();
+    v = cia_beam(&h);
+    rq = CREG(R_INTREQR);
+    if (!cia_now_init) {
+        cia_now_init = 1;
+        cia_now_amt_f = f;
+        cia_now_frames = f;
+        cia_now_ahead = 0;
+        if ((rq & 0x0020) && v < lines / 2) {
+            cia_now_frames++;
+            cia_now_ahead = 1;
+        }
+    } else {
+        df = f - cia_now_amt_f;
+        cia_now_amt_f = f;
+        if (df) {
+            if (cia_now_ahead) {
+                df--;
+                cia_now_ahead = 0;
+            }
+            cia_now_frames += df;
+            if ((rq & 0x0020) && v < lines / 2) {
+                cia_now_frames++;
+                cia_now_ahead = 1;
+            }
+        } else if (v + 100 < cia_now_lastv) {
+            cia_now_frames++;
+            if (rq & 0x0020)
+                cia_now_ahead = 1;
+        } else if (!(rq & 0x0020)) {
+            cia_now_ahead = 0;
+        }
+    }
+    cia_now_lastv = v;
+    t = (cia_now_frames * lines + v) * 227UL + h;
     if ((LONG)(t - cia_last_now) < 0)
         t = cia_last_now;
     else
         cia_last_now = t;
+    amt_set_sr(sr);
     return t;
 }
 
@@ -247,16 +283,18 @@ static void *cia_find_resource(const char *name)
 /* cia.resource AbleICR(mask) (LVO -18): with mask 0 it returns the current
  * enable mask without changing it. Its Disable()/Enable() pair nests inside
  * the runtime's Disable(), but the DISABLE half writes INTENA=$4000, so
- * INTEN is set again afterwards. */
+ * restore INTEN only if it was enabled on entry. */
 static UBYTE cia_able_icr(void *res, UBYTE mask)
 {
+    UWORD ie = *(volatile UWORD *)0xdff01c & 0x4000;
     register ULONG d0 __asm("d0") = mask;
     register void *a6 __asm("a6") = res;
     __asm__ volatile("jsr -18(%%a6)"
                      : "+d"(d0)
                      : "a"(a6)
                      : "d1", "a0", "a1", "memory", "cc");
-    *(volatile UWORD *)0xdff09a = 0xc000;
+    if (ie)
+        *(volatile UWORD *)0xdff09a = (UWORD)(0x8000 | ie);
     return (UBYTE)d0;
 }
 
@@ -382,6 +420,7 @@ static void cia_restore(struct cia_saved *s)
     cia_wr(c, C_CRA, 0);
     cia_wr(c, C_CRB, 0);
     cia_wr(c, C_ICR, 0x7f);
+    (void)cia_icr(c);       /* drain stale pending flags before re-posting ev / enabling osmask */
     if (s->tod_saved) {
         ULONG el;
         if (c == CIAA_BASE)

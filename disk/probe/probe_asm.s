@@ -335,8 +335,8 @@ mmu030_cleanup:
         dc.w    $f028,$0c00,$0024       ; pmove 36(a0),tt1 (orig)
         clr.l   28(a0)
         move.l  16(a0),d0
-        and.w   #3,d0
-        beq.s   .nocrp                  ; DT=0 would be a configuration error
+        btst    #1,d0
+        beq.s   .nocrp                  ; DT=0 or DT=1 would be a configuration error
         dc.w    $f028,$4c00,$0010       ; pmove 16(a0),crp
         move.l  #1,28(a0)
 .nocrp:
@@ -352,12 +352,17 @@ t_fpu:
         rts
 
 ; io[0..63]    <- FSAVE of the state on entry (restored with FRESTORE)
-; io[64..127]  <- FSAVE after one FPU instruction (idle frame)
+; io[64..127]  <- FSAVE after an FP data-register op (guaranteed idle frame)
 t_fsave:
         dc.w    $f310                   ; fsave (a0)
-        dc.w    $f200,$b000             ; fmove.l fpcr,d0
+        dc.w    $f201,$a800             ; fmove.l fpsr,d1
+        fmovem.x fp0,-(sp)
+        fmove.l #0,fp0                  ; guarantees NULL -> IDLE on 68881/68882
+        fnop
         lea     256(a0),a1
         dc.w    $f311                   ; fsave (a1)
+        fmovem.x (sp)+,fp0
+        dc.w    $f201,$8800             ; fmove.l d1,fpsr
         dc.w    $f350                   ; frestore (a0)
         rts
 

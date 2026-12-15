@@ -1,5 +1,5 @@
 # Compile-only check for the probe objects (the real build is disk/Makefile).
-#   make -f Makefile.probe          -> build/probe/probe.o, build/probe/probe_asm.o
+#   make -f Makefile.probe          -> ../build/probe-only/probe.o, ../build/probe-only/probe_asm.o
 #   make -f Makefile.probe dis      -> disassembly of both
 AMIGA_TOOLCHAIN ?= /opt/amiga/bin
 NDK_INCLUDE     ?= $(AMIGA_TOOLCHAIN)/../m68k-amigaos/ndk-include

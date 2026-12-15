@@ -105,7 +105,7 @@ __asm__(
 "	rts\n");
 extern void amt_scr_vbserver(void);
 
-/* rows */
+/* rows (standard layout for <= 10 modules; compact layout for 11..18 modules) */
 #define R_TITLE   0
 #define R_BUILD   1
 #define R_MACH1   3
@@ -113,8 +113,8 @@ extern void amt_scr_vbserver(void);
 #define R_MACH3   5
 #define R_HEAD    7
 #define R_MOD0    8
-#define MAX_MODS  10                /* rows 8-17; totals, then 4 message lines up to row 24 */
-static int r_total, r_msg;
+#define MAX_MODS  18                /* fits core's 15+ modules within 25 rows (200 lines) */
+static int r_head, r_mod0, r_total, r_msg;
 
 static const struct amt_module *mods[MAX_MODS];
 static int n_mods;
@@ -284,40 +284,74 @@ static void draw_static(void)
         put_str(col, R_TITLE, disk_group);
     } else
         put_str(col + 2, R_TITLE, "test disk");
-    parse_build(buf, sizeof buf);
-    col = put_str(0, R_BUILD, "build ");
-    put_str(col, R_BUILD, buf);
-    line_row(R_BUILD + 1);
+    if (r_mod0 == R_MOD0) {
+        parse_build(buf, sizeof buf);
+        col = put_str(0, R_BUILD, "build ");
+        put_str(col, R_BUILD, buf);
+        line_row(R_BUILD + 1);
 
-    col = put_str(0, R_MACH1, "CPU ");
-    col = put_str(col, R_MACH1, pr->cpu ? pr->cpu : "?");
-    col = put_str(col + 2, R_MACH1, "FPU ");
-    col = put_str(col, R_MACH1, pr->fpu ? pr->fpu : "?");
-    col = put_str(col + 2, R_MACH1, "MMU ");
-    put_str(col, R_MACH1, pr->mmu ? "yes" : "no");
+        col = put_str(0, R_MACH1, "CPU ");
+        col = put_str(col, R_MACH1, pr->cpu ? pr->cpu : "?");
+        col = put_str(col + 2, R_MACH1, "FPU ");
+        col = put_str(col, R_MACH1, pr->fpu ? pr->fpu : "?");
+        col = put_str(col + 2, R_MACH1, "MMU ");
+        put_str(col, R_MACH1, pr->mmu ? "yes" : "no");
 
-    col = put_str(0, R_MACH2, pr->chipset ? pr->chipset : "?");
-    col = put_str(col + 1, R_MACH2, pr->pal ? "PAL" : "NTSC");
-    col = put_str(col + 2, R_MACH2, "Kickstart ");
-    amt_vstr(buf, pr->kick_ver, pr->kick_rev);
-    put_str(col, R_MACH2, buf);
+        col = put_str(0, R_MACH2, pr->chipset ? pr->chipset : "?");
+        col = put_str(col + 1, R_MACH2, pr->pal ? "PAL" : "NTSC");
+        col = put_str(col + 2, R_MACH2, "Kickstart ");
+        amt_vstr(buf, pr->kick_ver, pr->kick_rev);
+        put_str(col, R_MACH2, buf);
 
-    col = put_str(0, R_MACH3, "chip ");
-    p = amt_utoa(buf, mem_kb(MEMF_CHIP));
-    *p++ = 'K';
-    *p = 0;
-    col = put_str(col, R_MACH3, buf);
-    col = put_str(col + 2, R_MACH3, "fast ");
-    p = amt_utoa(buf, mem_kb(MEMF_FAST));
-    *p++ = 'K';
-    *p = 0;
-    col = put_str(col, R_MACH3, buf);
-    col = put_str(col + 2, R_MACH3, "boards ");
-    put_num(col, R_MACH3, (ULONG)pr->n_boards, 1);
-    line_row(R_MACH3 + 1);
+        col = put_str(0, R_MACH3, "chip ");
+        p = amt_utoa(buf, mem_kb(MEMF_CHIP));
+        *p++ = 'K';
+        *p = 0;
+        col = put_str(col, R_MACH3, buf);
+        col = put_str(col + 2, R_MACH3, "fast ");
+        p = amt_utoa(buf, mem_kb(MEMF_FAST));
+        *p++ = 'K';
+        *p = 0;
+        col = put_str(col, R_MACH3, buf);
+        col = put_str(col + 2, R_MACH3, "boards ");
+        put_num(col, R_MACH3, (ULONG)pr->n_boards, 1);
+        line_row(R_MACH3 + 1);
 
-    put_str(0, R_HEAD, "MODULE          PASS FAIL SKIP N/T");
-    line_row(r_total - 1);
+        put_str(0, r_head, "MODULE          PASS FAIL SKIP N/T");
+        line_row(r_total - 1);
+    } else {
+        col = put_str(0, 1, pr->cpu ? pr->cpu : "?");
+        col = put_str(col + 1, 1, "F:");
+        col = put_str(col, 1, pr->fpu ? pr->fpu : "?");
+        if (pr->mmu)
+            col = put_str(col + 1, 1, "MMU");
+        col = put_str(col + 1, 1, pr->chipset ? pr->chipset : "?");
+        col = put_str(col + 1, 1, pr->pal ? "PAL" : "NTSC");
+        col = put_str(col + 1, 1, "KS");
+        amt_vstr(buf, pr->kick_ver, pr->kick_rev);
+        put_str(col, 1, buf);
+
+        if (r_head >= 3) {
+            col = put_str(0, 2, "C:");
+            p = amt_utoa(buf, mem_kb(MEMF_CHIP));
+            *p++ = 'K';
+            *p = 0;
+            col = put_str(col, 2, buf);
+            col = put_str(col + 1, 2, "F:");
+            p = amt_utoa(buf, mem_kb(MEMF_FAST));
+            *p++ = 'K';
+            *p = 0;
+            col = put_str(col, 2, buf);
+            col = put_str(col + 1, 2, "B:");
+            p = amt_utoa(buf, (ULONG)pr->n_boards);
+            *p = 0;
+            col = put_str(col, 2, buf);
+            parse_build(buf, sizeof buf);
+            put_str(col + 1, 2, buf);
+        }
+
+        put_str(0, r_head, "MODULE          PASS FAIL SKIP N/T");
+    }
 }
 
 static int mod_row(const struct amt_module *m)
@@ -325,7 +359,7 @@ static int mod_row(const struct amt_module *m)
     int i;
     for (i = 0; i < n_mods; i++)
         if (mods[i] == m)
-            return R_MOD0 + i;
+            return r_mod0 + i;
     return -1;
 }
 
@@ -447,13 +481,19 @@ void screen_init(void)
     if (!GfxBase)
         return;
     f = OpenFont(&topaz8);
-    if (!f)
+    if (!f) {
+        CloseLibrary((struct Library *)GfxBase);
+        GfxBase = 0;
         return;
+    }
     font_load(f);
     CloseFont(f);
     plane = AllocMem(PLANE_BYTES + COP_WORDS * 2, MEMF_CHIP | MEMF_CLEAR);
-    if (!plane)
+    if (!plane) {
+        CloseLibrary((struct Library *)GfxBase);
+        GfxBase = 0;
         return;
+    }
     cop = (UWORD *)(plane + PLANE_BYTES);
 
     n_mods = 0;
@@ -463,16 +503,30 @@ void screen_init(void)
     for (i = 0; i < amt_n_modules && n_mods < MAX_MODS; i++)
         if (amt_modules[i]->phase == AMT_PH_BARE && amt_module_enabled(amt_modules[i]))
             mods[n_mods++] = amt_modules[i];
-    r_total = R_MOD0 + n_mods + 1;
-    r_msg = r_total + 2;
+    if (n_mods <= 10) {
+        r_head = R_HEAD;
+        r_mod0 = R_MOD0;
+        r_total = r_mod0 + n_mods + 1;
+        r_msg = r_total + 2;
+    } else if (n_mods <= 16) {
+        r_head = 3;
+        r_mod0 = 4;
+        r_total = r_mod0 + n_mods;
+        r_msg = r_total + 1;
+    } else {
+        r_head = 2;
+        r_mod0 = 3;
+        r_total = r_mod0 + n_mods;
+        r_msg = r_total + 1;
+    }
 
     parse_build(tmp, sizeof tmp);
     on = 1;
     draw_static();
     for (i = 0; i < n_mods; i++) {
-        put_str(0, R_MOD0 + i, mods[i]->name);
-        draw_counts(R_MOD0 + i, 0, 0, 0, 0);
-        draw_state(R_MOD0 + i, "-");
+        put_str(0, r_mod0 + i, mods[i]->name);
+        draw_counts(r_mod0 + i, 0, 0, 0, 0);
+        draw_state(r_mod0 + i, "-");
     }
     put_str(0, r_total, "TOTAL");
     draw_counts(r_total, 0, 0, 0, 0);
@@ -544,14 +598,18 @@ void screen_bare(int display_on)
         run_frames0 = amt_frames;
     }
     if (display_on) {
+        ULONG tries = 0;
         CREG(0x080) = (UWORD)((ULONG)cop >> 16);    /* COP1LC */
         CREG(0x082) = (UWORD)(ULONG)cop;
         /* no CPU COPJMP1 while a blit runs (see amt_scr_vbserver); the
-         * first read after BLTSIZE can miss BBUSY on old Agnus: read twice */
+         * first read after BLTSIZE can miss BBUSY on old Agnus: read twice.
+         * Bound the wait so a stuck/frozen blitter can never deadlock; if
+         * still busy, skip COPJMP1 and let the next VBL start the list. */
         (void)CREG(R_DMACONR);
-        while (CREG(R_DMACONR) & 0x4000)
+        while ((CREG(R_DMACONR) & 0x4000) && ++tries < 200000UL)
             ;
-        CREG(0x088) = 0;                            /* COPJMP1 */
+        if (!(CREG(R_DMACONR) & 0x4000))
+            CREG(0x088) = 0;                        /* COPJMP1 */
         CREG(R_DMACON) = 0x8380;                    /* SET | DMAEN | BPLEN | COPEN */
     } else {
         CREG(R_DMACON) = 0x0180;                    /* BPLEN | COPEN off */
@@ -625,6 +683,8 @@ void screen_close(void)
     if (GfxBase) {
         WaitTOF();
         WaitTOF();
+        CloseLibrary((struct Library *)GfxBase);
+        GfxBase = 0;
     }
     FreeMem(plane, PLANE_BYTES + COP_WORDS * 2);
     plane = 0;

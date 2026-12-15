@@ -188,11 +188,12 @@ ULONG amt_frames_now(void);     /* VBL count since takeover */
 static inline ULONG amt_beam(void)
 {
     UWORD a, vh, b;
+    int tries = 0;
     do {
         a = *(volatile UWORD *)0xdff004;    /* VPOSR */
         vh = *(volatile UWORD *)0xdff006;   /* VHPOSR */
         b = *(volatile UWORD *)0xdff004;
-    } while ((a ^ b) & 7);
+    } while (((a ^ b) & 7) && ++tries < 1024);
     return ((ULONG)(a & 7) << 16) | vh;
 }
 ULONG amt_ticks(void);           /* colour clocks from the beam counter + VBL

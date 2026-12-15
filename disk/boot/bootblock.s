@@ -145,6 +145,8 @@ bb_code:
 	cmp.l	d2,d0
 	bhi	.fail			; data + relocs inside the data sectors
 	move.l	H_DATA_SIZE(a4),d0
+	btst	#0,d0
+	bne	.fail			; data_size must be even (relocs are longs)
 	add.l	H_BSS_SIZE(a4),d0
 	bcs	.fail
 	cmp.l	H_DATA_ALLOC(a4),d0
@@ -270,12 +272,17 @@ bb_code:
 .nocache:
 
 	; 6. call the payload
-	move.l	a4,a0			; A0 = header copy (stays allocated)
+	move.l	a4,-(sp)		; preserve header pointer for cleanup on return
+	move.l	a4,a0			; A0 = header copy
 	move.l	a2,a4
 	add.l	H_ENTRY(a0),a4
 	move.l	a5,a1			; A1 = boot IOStdReq
 					; A2 = base0, A3 = base1, A6 = SysBase
 	jsr	(a4)
+	move.l	(sp)+,a4		; restore header pointer
+	move.l	d0,d7			; save payload return value across FreeMem
+	bsr.s	free_mem		; free base1, base0, header
+	move.l	d7,d0
 	movem.l	(sp)+,d2-d7/a2-a6
 	tst.l	d0
 	bne.s	.retfail
@@ -292,6 +299,14 @@ bb_code:
 
 ; failure in steps 1-4: free what we allocated, return -1
 .fail:
+	bsr.s	free_mem
+	bsr.s	motor_off
+	movem.l	(sp)+,d2-d7/a2-a6
+.retfail:
+	moveq	#-1,d0
+	rts
+
+free_mem:
 	move.l	a3,d0
 	beq.s	.noseg1
 	move.l	a3,a1
@@ -316,10 +331,6 @@ bb_code:
 	move.l	#512,d0
 	jsr	_LVOFreeMem(a6)
 .nohdr:
-	bsr	motor_off
-	movem.l	(sp)+,d2-d7/a2-a6
-.retfail:
-	moveq	#-1,d0
 	rts
 
 ; Supervisor() routines (pre-V37 exec has no CacheClearU)

@@ -5,18 +5,21 @@
 	xdef	___umodsi3
 	xdef	___divsi3
 	xdef	___modsi3
+	xdef	___amigaos_udivmodsi4
+	xdef	___amigaos_divmodsi4
 
 	section	.text,code
 
+___amigaos_udivmodsi4:
 ___udivsi3:
 	move.l	4(sp),d0
 	move.l	8(sp),d1
-	bra.s	udivmod
+	bra.w	udivmod
 
 ___umodsi3:
 	move.l	4(sp),d0
 	move.l	8(sp),d1
-	bsr.s	udivmod
+	bsr.w	udivmod
 	move.l	d1,d0
 	rts
 
@@ -55,6 +58,31 @@ ___modsi3:
 	bpl.s	.m3
 	neg.l	d0
 .m3:	move.l	(sp)+,d2
+	rts
+
+___amigaos_divmodsi4:
+	move.l	4(sp),d0
+	move.l	8(sp),d1
+	tst.l	d0
+	bpl.s	.dm_p0
+	neg.l	d0
+	tst.l	d1
+	bpl.s	.dm_np
+	neg.l	d1
+	bsr.s	udivmod
+	neg.l	d1
+	rts
+.dm_np:
+	bsr.s	udivmod
+	neg.l	d0
+	neg.l	d1
+	rts
+.dm_p0:
+	tst.l	d1
+	bpl.s	udivmod
+	neg.l	d1
+	bsr.s	udivmod
+	neg.l	d0
 	rts
 
 ; d0 / d1 -> d0 = quotient, d1 = remainder (division by 0 gives -1, d0)
