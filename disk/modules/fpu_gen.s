@@ -8,6 +8,7 @@
 	xdef	_fpu_n_groups
 	xdef	_fpu_predtab
 	xdef	_fpu_pred_truth
+	xdef	_fpu_pred_truth_88x
 	xdef	_fpu_trapcnt
 	section	.text,code
 op_0:	; fadd
@@ -3492,6 +3493,39 @@ _fpu_pred_truth:
 	dc.w	$fffa
 	dc.w	$0f0f
 	dc.w	$ffff
+_fpu_pred_truth_88x:
+	dc.w	$0000
+	dc.w	$f0f0
+	dc.w	$0005
+	dc.w	$f0f5
+	dc.w	$0500
+	dc.w	$f5f0
+	dc.w	$0505
+	dc.w	$f5f5
+	dc.w	$aaaa
+	dc.w	$fafa
+	dc.w	$aaaf
+	dc.w	$faff
+	dc.w	$afaa
+	dc.w	$fffa
+	dc.w	$afaf
+	dc.w	$ffff
+	dc.w	$0000
+	dc.w	$f0f0
+	dc.w	$0005
+	dc.w	$f0f5
+	dc.w	$0500
+	dc.w	$f5f0
+	dc.w	$0505
+	dc.w	$f5f5
+	dc.w	$aaaa
+	dc.w	$fafa
+	dc.w	$aaaf
+	dc.w	$faff
+	dc.w	$afaa
+	dc.w	$fffa
+	dc.w	$afaf
+	dc.w	$ffff
 _fpu_trapcnt:	dc.l	0
 _fpu_n_groups:	dc.l	57
 _fpu_groups:
@@ -3499,14 +3533,14 @@ _fpu_groups:
 	dc.l	gn_1,gv_1,5,15
 	dc.l	gn_2,gv_2,63,15
 	dc.l	gn_3,gv_3,12,15
-	dc.l	gn_4,gv_4,21,15
-	dc.l	gn_5,gv_5,22,15
+	dc.l	gn_4,gv_4,23,15
+	dc.l	gn_5,gv_5,26,15
 	dc.l	gn_6,gv_6,11,3
-	dc.l	gn_7,gv_7,46,15
-	dc.l	gn_8,gv_8,46,15
-	dc.l	gn_9,gv_9,46,15
-	dc.l	gn_10,gv_10,63,15
-	dc.l	gn_11,gv_11,63,15
+	dc.l	gn_7,gv_7,54,15
+	dc.l	gn_8,gv_8,54,15
+	dc.l	gn_9,gv_9,54,15
+	dc.l	gn_10,gv_10,91,15
+	dc.l	gn_11,gv_11,87,15
 	dc.l	gn_12,gv_12,19,15
 	dc.l	gn_13,gv_13,16,15
 	dc.l	gn_14,gv_14,35,3
@@ -3514,16 +3548,16 @@ _fpu_groups:
 	dc.l	gn_16,gv_16,12,15
 	dc.l	gn_17,gv_17,65,15
 	dc.l	gn_18,gv_18,10,15
-	dc.l	gn_19,gv_19,108,15
-	dc.l	gn_20,gv_20,88,15
+	dc.l	gn_19,gv_19,120,15
+	dc.l	gn_20,gv_20,96,15
 	dc.l	gn_21,gv_21,100,15
 	dc.l	gn_22,gv_22,121,15
-	dc.l	gn_23,gv_23,45,15
+	dc.l	gn_23,gv_23,99,15
 	dc.l	gn_24,gv_24,66,15
 	dc.l	gn_25,gv_25,9,15
 	dc.l	gn_26,gv_26,9,15
-	dc.l	gn_27,gv_27,60,11
-	dc.l	gn_28,gv_28,30,11
+	dc.l	gn_27,gv_27,92,11
+	dc.l	gn_28,gv_28,46,11
 	dc.l	gn_29,gv_29,11,3
 	dc.l	gn_30,gv_30,10,3
 	dc.l	gn_31,gv_31,72,3
@@ -3551,7 +3585,7 @@ _fpu_groups:
 	dc.l	gn_53,gv_53,14,3
 	dc.l	gn_54,gv_54,16,3
 	dc.l	gn_55,gv_55,10,3
-	dc.l	gn_56,gv_56,28,3
+	dc.l	gn_56,gv_56,30,3
 	cnop	0,4
 gv_0:
 	dc.w	54,15
@@ -4338,13 +4372,22 @@ gv_4:
 	dc.l	wy_4_0
 	dc.w	58,15
 	dc.l	$00000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$0c000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_4_1
+	dc.w	58,15
+	dc.l	$00000000
 	dc.l	$3ff00000,$00000000,$00000000
 	dc.l	$40010000,$e0000000,$00000000
 	dc.l	$3fff0000,$80000000,$00000000
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_1
+	dc.l	wy_4_2
 	dc.w	58,15
 	dc.l	$00000000
 	dc.l	$c0090000,$00000000,$00000000
@@ -4353,7 +4396,7 @@ gv_4:
 	dc.l	$08000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_2
+	dc.l	wy_4_3
 	dc.w	58,15
 	dc.l	$00000000
 	dc.l	$7fefffff,$ffffffff,$00000000
@@ -4362,7 +4405,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_3
+	dc.l	wy_4_4
 	dc.w	58,15
 	dc.l	$00000000
 	dc.l	$00100000,$00000000,$00000000
@@ -4371,7 +4414,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_4
+	dc.l	wy_4_5
 	dc.w	58,15
 	dc.l	$00000000
 	dc.l	$7ff00000,$00000000,$00000000
@@ -4380,7 +4423,7 @@ gv_4:
 	dc.l	$02000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_5
+	dc.l	wy_4_6
 	dc.w	58,15
 	dc.l	$00000000
 	dc.l	$fff00000,$00000000,$00000000
@@ -4389,7 +4432,7 @@ gv_4:
 	dc.l	$0a000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_6
+	dc.l	wy_4_7
 	dc.w	58,15
 	dc.l	$00000000
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4398,7 +4441,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_7
+	dc.l	wy_4_8
 	dc.w	58,15
 	dc.l	$00000040
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4407,7 +4450,7 @@ gv_4:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_8
+	dc.l	wy_4_9
 	dc.w	58,15
 	dc.l	$00000080
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4416,7 +4459,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_9
+	dc.l	wy_4_10
 	dc.w	58,15
 	dc.l	$00000010
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4425,7 +4468,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_10
+	dc.l	wy_4_11
 	dc.w	58,15
 	dc.l	$00000050
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4434,7 +4477,7 @@ gv_4:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_11
+	dc.l	wy_4_12
 	dc.w	58,15
 	dc.l	$00000090
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4443,7 +4486,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_12
+	dc.l	wy_4_13
 	dc.w	58,15
 	dc.l	$00000020
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4452,7 +4495,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_13
+	dc.l	wy_4_14
 	dc.w	58,15
 	dc.l	$00000060
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4461,7 +4504,7 @@ gv_4:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_14
+	dc.l	wy_4_15
 	dc.w	58,15
 	dc.l	$000000a0
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4470,7 +4513,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_15
+	dc.l	wy_4_16
 	dc.w	58,15
 	dc.l	$00000030
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4479,7 +4522,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_16
+	dc.l	wy_4_17
 	dc.w	58,15
 	dc.l	$00000070
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4488,7 +4531,7 @@ gv_4:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_17
+	dc.l	wy_4_18
 	dc.w	58,15
 	dc.l	$000000b0
 	dc.l	$3fb99999,$9999999a,$00000000
@@ -4497,7 +4540,16 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_18
+	dc.l	wy_4_19
+	dc.w	58,15
+	dc.l	$00000000
+	dc.l	$7ff80000,$00000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$7fff0000,$c0000000,$00000000
+	dc.l	$01000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$7fffffff,$ffffffff
+	dc.l	wy_4_20
 	dc.w	58,15
 	dc.l	$00000000
 	dc.l	$7ff00000,$00000001,$00000000
@@ -4506,7 +4558,7 @@ gv_4:
 	dc.l	$01004080,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$7fffffff,$ffffffff
-	dc.l	wy_4_19
+	dc.l	wy_4_21
 	dc.w	58,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000001,$00000000
@@ -4515,7 +4567,7 @@ gv_4:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_4_20
+	dc.l	wy_4_22
 	cnop	0,4
 gv_5:
 	dc.w	59,15
@@ -4610,13 +4662,31 @@ gv_5:
 	dc.l	wy_5_9
 	dc.w	59,15
 	dc.l	$00000000
+	dc.l	$7fff0000,$80000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$7fff0000,$00000000,$00000000
+	dc.l	$02000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$7fffffff,$ffffffff
+	dc.l	wy_5_10
+	dc.w	59,15
+	dc.l	$00000000
+	dc.l	$ffff0000,$80000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$ffff0000,$00000000,$00000000
+	dc.l	$0a000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$7fffffff,$ffffffff
+	dc.l	wy_5_11
+	dc.w	59,15
+	dc.l	$00000000
 	dc.l	$7fff0000,$a0000000,$00000000
 	dc.l	$40010000,$e0000000,$00000000
 	dc.l	$7fff0000,$e0000000,$00000000
 	dc.l	$01004080,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_10
+	dc.l	wy_5_12
 	dc.w	59,15
 	dc.l	$00000040
 	dc.l	$3fff0000,$80000000,$00800001
@@ -4625,7 +4695,7 @@ gv_5:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_11
+	dc.l	wy_5_13
 	dc.w	59,15
 	dc.l	$00000080
 	dc.l	$3fff0000,$80000000,$00800001
@@ -4634,7 +4704,7 @@ gv_5:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_12
+	dc.l	wy_5_14
 	dc.w	59,15
 	dc.l	$00000050
 	dc.l	$3fff0000,$80000000,$00800001
@@ -4643,7 +4713,7 @@ gv_5:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_13
+	dc.l	wy_5_15
 	dc.w	59,15
 	dc.l	$00000090
 	dc.l	$3fff0000,$80000000,$00800001
@@ -4652,7 +4722,7 @@ gv_5:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_14
+	dc.l	wy_5_16
 	dc.w	59,15
 	dc.l	$00000060
 	dc.l	$3fff0000,$80000000,$00800001
@@ -4661,7 +4731,7 @@ gv_5:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_15
+	dc.l	wy_5_17
 	dc.w	59,15
 	dc.l	$000000a0
 	dc.l	$3fff0000,$80000000,$00800001
@@ -4670,7 +4740,7 @@ gv_5:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_16
+	dc.l	wy_5_18
 	dc.w	59,15
 	dc.l	$00000070
 	dc.l	$3fff0000,$80000000,$00800001
@@ -4679,7 +4749,7 @@ gv_5:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_17
+	dc.l	wy_5_19
 	dc.w	59,15
 	dc.l	$000000b0
 	dc.l	$3fff0000,$80000000,$00800001
@@ -4688,7 +4758,7 @@ gv_5:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_18
+	dc.l	wy_5_20
 	dc.w	59,3
 	dc.l	$00000000
 	dc.l	$3fff0000,$40000000,$00000000
@@ -4697,7 +4767,25 @@ gv_5:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_19
+	dc.l	wy_5_21
+	dc.w	59,3
+	dc.l	$00000000
+	dc.l	$00000000,$80000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$00000000,$80000000,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_5_22
+	dc.w	59,3
+	dc.l	$00000000
+	dc.l	$40000000,$00000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$04000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_5_23
 	dc.w	59,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000001
@@ -4706,7 +4794,7 @@ gv_5:
 	dc.l	$00000000,$fffff7d7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_20
+	dc.l	wy_5_24
 	dc.w	59,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -4715,7 +4803,7 @@ gv_5:
 	dc.l	$04000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_5_21
+	dc.l	wy_5_25
 	cnop	0,4
 gv_6:
 	dc.w	60,3
@@ -5179,6 +5267,78 @@ gv_7:
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_7_39
+	dc.w	61,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$40050000,$ff000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00002080,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff,$ffffffff
+	dc.l	wy_7_40
+	dc.w	61,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$40050000,$ff000000,$00000000
+	dc.l	$7f000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_7_41
+	dc.w	61,15
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$40050000,$ff000000,$00000000
+	dc.l	$7f000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_7_42
+	dc.w	61,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$40050000,$ff000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00002080,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff,$ffffffff
+	dc.l	wy_7_43
+	dc.w	61,15
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c0060000,$80800000,$00000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_7_44
+	dc.w	61,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c0060000,$80800000,$00000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_7_45
+	dc.w	61,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c0060000,$80800000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00002080,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff,$ffffffff
+	dc.l	wy_7_46
+	dc.w	61,15
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c0060000,$80800000,$00000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_7_47
 	dc.w	61,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5187,7 +5347,7 @@ gv_7:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_7_40
+	dc.l	wy_7_48
 	dc.w	61,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5196,7 +5356,7 @@ gv_7:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_7_41
+	dc.l	wy_7_49
 	dc.w	61,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5205,7 +5365,7 @@ gv_7:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_7_42
+	dc.l	wy_7_50
 	dc.w	61,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5214,7 +5374,7 @@ gv_7:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_7_43
+	dc.l	wy_7_51
 	dc.w	61,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5223,7 +5383,7 @@ gv_7:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_7_44
+	dc.l	wy_7_52
 	dc.w	61,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5232,7 +5392,7 @@ gv_7:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_7_45
+	dc.l	wy_7_53
 	cnop	0,4
 gv_8:
 	dc.w	62,15
@@ -5595,6 +5755,78 @@ gv_8:
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_8_39
+	dc.w	62,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$400d0000,$ffff0000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00002080,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff,$ffffffff
+	dc.l	wy_8_40
+	dc.w	62,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$400d0000,$ffff0000,$00000000
+	dc.l	$7fff0000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_8_41
+	dc.w	62,15
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$400d0000,$ffff0000,$00000000
+	dc.l	$7fff0000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_8_42
+	dc.w	62,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$400d0000,$ffff0000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00002080,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff,$ffffffff
+	dc.l	wy_8_43
+	dc.w	62,15
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c00e0000,$80008000,$00000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_8_44
+	dc.w	62,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c00e0000,$80008000,$00000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_8_45
+	dc.w	62,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c00e0000,$80008000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00002080,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff,$ffffffff
+	dc.l	wy_8_46
+	dc.w	62,15
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c00e0000,$80008000,$00000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_8_47
 	dc.w	62,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5603,7 +5835,7 @@ gv_8:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_8_40
+	dc.l	wy_8_48
 	dc.w	62,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5612,7 +5844,7 @@ gv_8:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_8_41
+	dc.l	wy_8_49
 	dc.w	62,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5621,7 +5853,7 @@ gv_8:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_8_42
+	dc.l	wy_8_50
 	dc.w	62,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5630,7 +5862,7 @@ gv_8:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_8_43
+	dc.l	wy_8_51
 	dc.w	62,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5639,7 +5871,7 @@ gv_8:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_8_44
+	dc.l	wy_8_52
 	dc.w	62,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -5648,7 +5880,7 @@ gv_8:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_8_45
+	dc.l	wy_8_53
 	cnop	0,4
 gv_9:
 	dc.w	63,15
@@ -6011,6 +6243,78 @@ gv_9:
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_9_39
+	dc.w	63,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$401d0000,$ffffffff,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00002080,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff,$ffffffff
+	dc.l	wy_9_40
+	dc.w	63,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$401d0000,$ffffffff,$00000000
+	dc.l	$7fffffff,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_9_41
+	dc.w	63,15
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$401d0000,$ffffffff,$00000000
+	dc.l	$7fffffff,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_9_42
+	dc.w	63,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$401d0000,$ffffffff,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00002080,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff,$ffffffff
+	dc.l	wy_9_43
+	dc.w	63,15
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c01e0000,$80000000,$80000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_9_44
+	dc.w	63,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c01e0000,$80000000,$80000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_9_45
+	dc.w	63,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c01e0000,$80000000,$80000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00002080,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff,$ffffffff
+	dc.l	wy_9_46
+	dc.w	63,15
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c01e0000,$80000000,$80000000
+	dc.l	$80000000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_9_47
 	dc.w	63,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6019,7 +6323,7 @@ gv_9:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_9_40
+	dc.l	wy_9_48
 	dc.w	63,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6028,7 +6332,7 @@ gv_9:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_9_41
+	dc.l	wy_9_49
 	dc.w	63,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6037,7 +6341,7 @@ gv_9:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_9_42
+	dc.l	wy_9_50
 	dc.w	63,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6046,7 +6350,7 @@ gv_9:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_9_43
+	dc.l	wy_9_51
 	dc.w	63,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6055,7 +6359,7 @@ gv_9:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_9_44
+	dc.l	wy_9_52
 	dc.w	63,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6064,7 +6368,7 @@ gv_9:
 	dc.l	$00002080,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$00000000,$ffffffff,$ffffffff
-	dc.l	wy_9_45
+	dc.l	wy_9_53
 	cnop	0,4
 gv_10:
 	dc.w	64,15
@@ -6571,15 +6875,267 @@ gv_10:
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_10_55
-	dc.w	64,15
+	dc.w	64,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$00000000,$ffffffff
+	dc.l	$3f6b0000,$a0000000,$00000001
+	dc.l	$00000003,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_10_56
+	dc.w	64,3
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f6b0000,$a0000000,$00000001
+	dc.l	$00000002,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_57
+	dc.w	64,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f6b0000,$a0000000,$00000001
+	dc.l	$00000002,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_58
+	dc.w	64,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f6b0000,$a0000000,$00000001
+	dc.l	$00000003,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_59
+	dc.w	64,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$407e0000,$ffffff80,$00000000
+	dc.l	$7f800000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_60
+	dc.w	64,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$407e0000,$ffffff80,$00000000
+	dc.l	$7f7fffff,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_61
+	dc.w	64,15
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$407e0000,$ffffff80,$00000000
+	dc.l	$7f7fffff,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_62
+	dc.w	64,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$407e0000,$ffffff80,$00000000
+	dc.l	$7f800000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_63
+	dc.w	64,15
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$407e0000,$ffffff7f,$ffffffff
+	dc.l	$7f7fffff,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_64
+	dc.w	64,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$407e0000,$ffffff7f,$ffffffff
+	dc.l	$7f7fffff,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_65
+	dc.w	64,15
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$407e0000,$ffffff7f,$ffffffff
+	dc.l	$7f7fffff,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_66
+	dc.w	64,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$407e0000,$ffffff7f,$ffffffff
+	dc.l	$7f800000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_67
+	dc.w	64,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c07e0000,$ffffff80,$00000000
+	dc.l	$ff800000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_68
+	dc.w	64,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c07e0000,$ffffff80,$00000000
+	dc.l	$ff7fffff,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_69
+	dc.w	64,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c07e0000,$ffffff80,$00000000
+	dc.l	$ff800000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_70
+	dc.w	64,15
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c07e0000,$ffffff80,$00000000
+	dc.l	$ff7fffff,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_71
+	dc.w	64,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f800000,$ffffff00,$00000000
+	dc.l	$00800000,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_72
+	dc.w	64,3
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f800000,$ffffff00,$00000000
+	dc.l	$007fffff,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_73
+	dc.w	64,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f800000,$ffffff00,$00000000
+	dc.l	$007fffff,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_74
+	dc.w	64,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f800000,$ffffff00,$00000000
+	dc.l	$00800000,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_75
+	dc.w	64,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f800000,$fffffeff,$fffffffe
+	dc.l	$007fffff,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_76
+	dc.w	64,3
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f800000,$fffffeff,$fffffffe
+	dc.l	$007fffff,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_77
+	dc.w	64,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f800000,$fffffeff,$fffffffe
+	dc.l	$007fffff,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_78
+	dc.w	64,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3f800000,$fffffeff,$fffffffe
+	dc.l	$00800000,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_79
+	dc.w	64,15
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3fff0000,$80000080,$00000008
+	dc.l	$3f800001,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_80
+	dc.w	64,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3fff0000,$80000080,$00000008
+	dc.l	$3f800000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_81
+	dc.w	64,15
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3fff0000,$80000080,$00000008
+	dc.l	$3f800000,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_82
+	dc.w	64,15
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3fff0000,$80000080,$00000008
+	dc.l	$3f800001,$00000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_83
+	dc.w	64,15
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_10_84
 	dc.w	64,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6588,7 +7144,7 @@ gv_10:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_10_57
+	dc.l	wy_10_85
 	dc.w	64,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6597,7 +7153,7 @@ gv_10:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_10_58
+	dc.l	wy_10_86
 	dc.w	64,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6606,7 +7162,7 @@ gv_10:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_10_59
+	dc.l	wy_10_87
 	dc.w	64,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6615,7 +7171,7 @@ gv_10:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_10_60
+	dc.l	wy_10_88
 	dc.w	64,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6624,7 +7180,7 @@ gv_10:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_10_61
+	dc.l	wy_10_89
 	dc.w	64,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -6633,7 +7189,7 @@ gv_10:
 	dc.l	$00004080,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_10_62
+	dc.l	wy_10_90
 	cnop	0,4
 gv_11:
 	dc.w	65,15
@@ -7140,15 +7696,231 @@ gv_11:
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_11_55
-	dc.w	65,15
+	dc.w	65,3
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$00000000,$ffffffff
+	dc.l	$3bce0000,$a0000000,$00000001
+	dc.l	$00000000,$00000003,$00000000
+	dc.l	$00000a28,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_11_56
+	dc.w	65,3
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3bce0000,$a0000000,$00000001
+	dc.l	$00000000,$00000002,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_57
+	dc.w	65,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3bce0000,$a0000000,$00000001
+	dc.l	$00000000,$00000002,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_58
+	dc.w	65,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3bce0000,$a0000000,$00000001
+	dc.l	$00000000,$00000003,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_59
+	dc.w	65,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$43fe0000,$ffffffff,$fffffc00
+	dc.l	$7ff00000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_60
+	dc.w	65,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$43fe0000,$ffffffff,$fffffc00
+	dc.l	$7fefffff,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_61
+	dc.w	65,15
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$43fe0000,$ffffffff,$fffffc00
+	dc.l	$7fefffff,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_62
+	dc.w	65,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$43fe0000,$ffffffff,$fffffc00
+	dc.l	$7ff00000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_63
+	dc.w	65,15
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$43fe0000,$ffffffff,$fffffbff
+	dc.l	$7fefffff,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_64
+	dc.w	65,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$43fe0000,$ffffffff,$fffffbff
+	dc.l	$7fefffff,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_65
+	dc.w	65,15
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$43fe0000,$ffffffff,$fffffbff
+	dc.l	$7fefffff,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_66
+	dc.w	65,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$43fe0000,$ffffffff,$fffffbff
+	dc.l	$7ff00000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_67
+	dc.w	65,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c3fe0000,$ffffffff,$fffffc00
+	dc.l	$fff00000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_68
+	dc.w	65,15
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c3fe0000,$ffffffff,$fffffc00
+	dc.l	$ffefffff,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_69
+	dc.w	65,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c3fe0000,$ffffffff,$fffffc00
+	dc.l	$fff00000,$00000000,$00000000
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_70
+	dc.w	65,15
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$c3fe0000,$ffffffff,$fffffc00
+	dc.l	$ffefffff,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_71
+	dc.w	65,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3c000000,$ffffffff,$fffff800
+	dc.l	$00100000,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_72
+	dc.w	65,3
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3c000000,$ffffffff,$fffff800
+	dc.l	$000fffff,$ffffffff,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_73
+	dc.w	65,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3c000000,$ffffffff,$fffff800
+	dc.l	$000fffff,$ffffffff,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_74
+	dc.w	65,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3c000000,$ffffffff,$fffff800
+	dc.l	$00100000,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_75
+	dc.w	65,3
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3c000000,$ffffffff,$fffff7fe
+	dc.l	$000fffff,$ffffffff,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_76
+	dc.w	65,3
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3c000000,$ffffffff,$fffff7fe
+	dc.l	$000fffff,$ffffffff,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_77
+	dc.w	65,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3c000000,$ffffffff,$fffff7fe
+	dc.l	$000fffff,$ffffffff,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_78
+	dc.w	65,3
+	dc.l	$00000030
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$3c000000,$ffffffff,$fffff7fe
+	dc.l	$00100000,$00000000,$00000000
+	dc.l	$00000a28,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_79
+	dc.w	65,15
+	dc.l	$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_11_80
 	dc.w	65,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -7157,7 +7929,7 @@ gv_11:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_11_57
+	dc.l	wy_11_81
 	dc.w	65,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -7166,7 +7938,7 @@ gv_11:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_11_58
+	dc.l	wy_11_82
 	dc.w	65,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -7175,7 +7947,7 @@ gv_11:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_11_59
+	dc.l	wy_11_83
 	dc.w	65,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -7184,7 +7956,7 @@ gv_11:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_11_60
+	dc.l	wy_11_84
 	dc.w	65,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -7193,7 +7965,7 @@ gv_11:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_11_61
+	dc.l	wy_11_85
 	dc.w	65,15
 	dc.l	$00000000
 	dc.l	$00000000,$00000000,$00000000
@@ -7202,7 +7974,7 @@ gv_11:
 	dc.l	$00004080,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_11_62
+	dc.l	wy_11_86
 	cnop	0,4
 gv_12:
 	dc.w	0,15
@@ -9335,6 +10107,42 @@ gv_19:
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_19_71
 	dc.w	0,15
+	dc.l	$00000000
+	dc.l	$3fbf0000,$80000000,$00000001
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3fff0000,$80000000,$00000001
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_72
+	dc.w	0,15
+	dc.l	$00000010
+	dc.l	$3fbf0000,$80000000,$00000001
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_73
+	dc.w	0,15
+	dc.l	$00000020
+	dc.l	$3fbf0000,$80000000,$00000001
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_74
+	dc.w	0,15
+	dc.l	$00000030
+	dc.l	$3fbf0000,$80000000,$00000001
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3fff0000,$80000000,$00000001
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_75
+	dc.w	0,15
 	dc.l	$00000040
 	dc.l	$3fe70000,$80000000,$00000000
 	dc.l	$3fff0000,$80000000,$00000000
@@ -9342,7 +10150,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_72
+	dc.l	wy_19_76
 	dc.w	0,15
 	dc.l	$00000050
 	dc.l	$3fe70000,$80000000,$00000000
@@ -9351,7 +10159,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_73
+	dc.l	wy_19_77
 	dc.w	0,15
 	dc.l	$00000060
 	dc.l	$3fe70000,$80000000,$00000000
@@ -9360,7 +10168,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_74
+	dc.l	wy_19_78
 	dc.w	0,15
 	dc.l	$00000070
 	dc.l	$3fe70000,$80000000,$00000000
@@ -9369,7 +10177,43 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_75
+	dc.l	wy_19_79
+	dc.w	0,15
+	dc.l	$00000040
+	dc.l	$3fe70000,$80000000,$00020000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3fff0000,$80000100,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_80
+	dc.w	0,15
+	dc.l	$00000050
+	dc.l	$3fe70000,$80000000,$00020000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_81
+	dc.w	0,15
+	dc.l	$00000060
+	dc.l	$3fe70000,$80000000,$00020000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_82
+	dc.w	0,15
+	dc.l	$00000070
+	dc.l	$3fe70000,$80000000,$00020000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3fff0000,$80000100,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_83
 	dc.w	0,15
 	dc.l	$00000080
 	dc.l	$3fca0000,$80000000,$00000000
@@ -9378,7 +10222,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_76
+	dc.l	wy_19_84
 	dc.w	0,15
 	dc.l	$00000090
 	dc.l	$3fca0000,$80000000,$00000000
@@ -9387,7 +10231,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_77
+	dc.l	wy_19_85
 	dc.w	0,15
 	dc.l	$000000a0
 	dc.l	$3fca0000,$80000000,$00000000
@@ -9396,7 +10240,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_78
+	dc.l	wy_19_86
 	dc.w	0,15
 	dc.l	$000000b0
 	dc.l	$3fca0000,$80000000,$00000000
@@ -9405,7 +10249,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_79
+	dc.l	wy_19_87
 	dc.w	0,15
 	dc.l	$00000000
 	dc.l	$3fbe0000,$c0000000,$00000000
@@ -9414,7 +10258,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_80
+	dc.l	wy_19_88
 	dc.w	0,15
 	dc.l	$00000010
 	dc.l	$3fbe0000,$c0000000,$00000000
@@ -9423,7 +10267,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_81
+	dc.l	wy_19_89
 	dc.w	0,15
 	dc.l	$00000020
 	dc.l	$3fbe0000,$c0000000,$00000000
@@ -9432,7 +10276,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_82
+	dc.l	wy_19_90
 	dc.w	0,15
 	dc.l	$00000030
 	dc.l	$3fbe0000,$c0000000,$00000000
@@ -9441,7 +10285,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_83
+	dc.l	wy_19_91
 	dc.w	0,15
 	dc.l	$00000000
 	dc.l	$bfff0000,$80000000,$00000000
@@ -9450,7 +10294,7 @@ gv_19:
 	dc.l	$04000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_84
+	dc.l	wy_19_92
 	dc.w	0,15
 	dc.l	$00000010
 	dc.l	$bfff0000,$80000000,$00000000
@@ -9459,7 +10303,7 @@ gv_19:
 	dc.l	$04000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_85
+	dc.l	wy_19_93
 	dc.w	0,15
 	dc.l	$00000020
 	dc.l	$bfff0000,$80000000,$00000000
@@ -9468,7 +10312,7 @@ gv_19:
 	dc.l	$0c000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_86
+	dc.l	wy_19_94
 	dc.w	0,15
 	dc.l	$00000030
 	dc.l	$bfff0000,$80000000,$00000000
@@ -9477,79 +10321,115 @@ gv_19:
 	dc.l	$04000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_87
-	dc.w	0,3
-	dc.l	$00000000
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$7fff0000,$00000000,$00000000
-	dc.l	$02001248,$fffffdd7
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_88
-	dc.w	0,3
-	dc.l	$00000010
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$00001248,$fffffdd7
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_89
-	dc.w	0,3
-	dc.l	$00000020
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$00001248,$fffffdd7
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_90
-	dc.w	0,3
-	dc.l	$00000030
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$7ffe0000,$ffffffff,$ffffffff
-	dc.l	$7fff0000,$00000000,$00000000
-	dc.l	$02001248,$fffffdd7
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_91
-	dc.w	0,3
-	dc.l	$00000000
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$ffff0000,$00000000,$00000000
-	dc.l	$0a001248,$fffffdd7
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_92
-	dc.w	0,3
-	dc.l	$00000010
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$08001248,$fffffdd7
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_93
-	dc.w	0,3
-	dc.l	$00000020
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$ffff0000,$00000000,$00000000
-	dc.l	$0a001248,$fffffdd7
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_94
-	dc.w	0,3
-	dc.l	$00000030
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$fffe0000,$ffffffff,$ffffffff
-	dc.l	$08001248,$fffffdd7
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_19_95
+	dc.w	0,3
+	dc.l	$00000000
+	dc.l	$80010000,$80000000,$00000000
+	dc.l	$00010000,$80000000,$00000005
+	dc.l	$00000000,$00000000,$0000000a
+	dc.l	$00000000,$fffff7d7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_96
+	dc.w	0,3
+	dc.l	$00000010
+	dc.l	$80010000,$80000000,$00000000
+	dc.l	$00010000,$80000000,$00000005
+	dc.l	$00000000,$00000000,$0000000a
+	dc.l	$00000000,$fffff7d7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_97
+	dc.w	0,3
+	dc.l	$00000020
+	dc.l	$80010000,$80000000,$00000000
+	dc.l	$00010000,$80000000,$00000005
+	dc.l	$00000000,$00000000,$0000000a
+	dc.l	$00000000,$fffff7d7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_98
+	dc.w	0,3
+	dc.l	$00000030
+	dc.l	$80010000,$80000000,$00000000
+	dc.l	$00010000,$80000000,$00000005
+	dc.l	$00000000,$00000000,$0000000a
+	dc.l	$00000000,$fffff7d7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_99
+	dc.w	0,3
+	dc.l	$00000000
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$7fff0000,$00000000,$00000000
+	dc.l	$02001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_100
+	dc.w	0,3
+	dc.l	$00000010
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_101
+	dc.w	0,3
+	dc.l	$00000020
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$00001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_102
+	dc.w	0,3
+	dc.l	$00000030
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$7ffe0000,$ffffffff,$ffffffff
+	dc.l	$7fff0000,$00000000,$00000000
+	dc.l	$02001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_103
+	dc.w	0,3
+	dc.l	$00000000
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$ffff0000,$00000000,$00000000
+	dc.l	$0a001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_104
+	dc.w	0,3
+	dc.l	$00000010
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$08001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_105
+	dc.w	0,3
+	dc.l	$00000020
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$ffff0000,$00000000,$00000000
+	dc.l	$0a001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_106
+	dc.w	0,3
+	dc.l	$00000030
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$fffe0000,$ffffffff,$ffffffff
+	dc.l	$08001248,$fffffdd7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_19_107
 	dc.w	0,15
 	dc.l	$00000000
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9558,7 +10438,7 @@ gv_19:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_96
+	dc.l	wy_19_108
 	dc.w	0,15
 	dc.l	$00000040
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9567,7 +10447,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_97
+	dc.l	wy_19_109
 	dc.w	0,15
 	dc.l	$00000080
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9576,7 +10456,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_98
+	dc.l	wy_19_110
 	dc.w	0,15
 	dc.l	$00000010
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9585,7 +10465,7 @@ gv_19:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_99
+	dc.l	wy_19_111
 	dc.w	0,15
 	dc.l	$00000050
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9594,7 +10474,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_100
+	dc.l	wy_19_112
 	dc.w	0,15
 	dc.l	$00000090
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9603,7 +10483,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_101
+	dc.l	wy_19_113
 	dc.w	0,15
 	dc.l	$00000020
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9612,7 +10492,7 @@ gv_19:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_102
+	dc.l	wy_19_114
 	dc.w	0,15
 	dc.l	$00000060
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9621,7 +10501,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_103
+	dc.l	wy_19_115
 	dc.w	0,15
 	dc.l	$000000a0
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9630,7 +10510,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_104
+	dc.l	wy_19_116
 	dc.w	0,15
 	dc.l	$00000030
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9639,7 +10519,7 @@ gv_19:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_105
+	dc.l	wy_19_117
 	dc.w	0,15
 	dc.l	$00000070
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9648,7 +10528,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_106
+	dc.l	wy_19_118
 	dc.w	0,15
 	dc.l	$000000b0
 	dc.l	$3ffd0000,$aaaaaaaa,$aaaaaaab
@@ -9657,7 +10537,7 @@ gv_19:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_19_107
+	dc.l	wy_19_119
 	cnop	0,4
 gv_20:
 	dc.w	1,15
@@ -10274,13 +11154,49 @@ gv_20:
 	dc.l	wy_20_67
 	dc.w	1,15
 	dc.l	$00000000
+	dc.l	$3fbe0000,$80000000,$00000001
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3ffe0000,$ffffffff,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_20_68
+	dc.w	1,15
+	dc.l	$00000010
+	dc.l	$3fbe0000,$80000000,$00000001
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3ffe0000,$ffffffff,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_20_69
+	dc.w	1,15
+	dc.l	$00000020
+	dc.l	$3fbe0000,$80000000,$00000001
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3ffe0000,$ffffffff,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_20_70
+	dc.w	1,15
+	dc.l	$00000030
+	dc.l	$3fbe0000,$80000000,$00000001
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_20_71
+	dc.w	1,15
+	dc.l	$00000000
 	dc.l	$3fff0000,$80000000,$00000000
 	dc.l	$3fff0000,$80000000,$00000000
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$04000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_68
+	dc.l	wy_20_72
 	dc.w	1,15
 	dc.l	$00000010
 	dc.l	$3fff0000,$80000000,$00000000
@@ -10289,7 +11205,7 @@ gv_20:
 	dc.l	$04000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_69
+	dc.l	wy_20_73
 	dc.w	1,15
 	dc.l	$00000020
 	dc.l	$3fff0000,$80000000,$00000000
@@ -10298,7 +11214,7 @@ gv_20:
 	dc.l	$0c000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_70
+	dc.l	wy_20_74
 	dc.w	1,15
 	dc.l	$00000030
 	dc.l	$3fff0000,$80000000,$00000000
@@ -10307,7 +11223,43 @@ gv_20:
 	dc.l	$04000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_71
+	dc.l	wy_20_75
+	dc.w	1,3
+	dc.l	$00000000
+	dc.l	$00010000,$80000000,$00000000
+	dc.l	$00010000,$80000000,$00000005
+	dc.l	$00000000,$00000000,$0000000a
+	dc.l	$00000000,$fffff7d7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_20_76
+	dc.w	1,3
+	dc.l	$00000010
+	dc.l	$00010000,$80000000,$00000000
+	dc.l	$00010000,$80000000,$00000005
+	dc.l	$00000000,$00000000,$0000000a
+	dc.l	$00000000,$fffff7d7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_20_77
+	dc.w	1,3
+	dc.l	$00000020
+	dc.l	$00010000,$80000000,$00000000
+	dc.l	$00010000,$80000000,$00000005
+	dc.l	$00000000,$00000000,$0000000a
+	dc.l	$00000000,$fffff7d7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_20_78
+	dc.w	1,3
+	dc.l	$00000030
+	dc.l	$00010000,$80000000,$00000000
+	dc.l	$00010000,$80000000,$00000005
+	dc.l	$00000000,$00000000,$0000000a
+	dc.l	$00000000,$fffff7d7
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_20_79
 	dc.w	1,3
 	dc.l	$00000000
 	dc.l	$fffe0000,$ffffffff,$ffffffff
@@ -10316,7 +11268,7 @@ gv_20:
 	dc.l	$02001248,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_72
+	dc.l	wy_20_80
 	dc.w	1,3
 	dc.l	$00000010
 	dc.l	$fffe0000,$ffffffff,$ffffffff
@@ -10325,7 +11277,7 @@ gv_20:
 	dc.l	$00001248,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_73
+	dc.l	wy_20_81
 	dc.w	1,3
 	dc.l	$00000020
 	dc.l	$fffe0000,$ffffffff,$ffffffff
@@ -10334,7 +11286,7 @@ gv_20:
 	dc.l	$00001248,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_74
+	dc.l	wy_20_82
 	dc.w	1,3
 	dc.l	$00000030
 	dc.l	$fffe0000,$ffffffff,$ffffffff
@@ -10343,7 +11295,7 @@ gv_20:
 	dc.l	$02001248,$fffffdd7
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_75
+	dc.l	wy_20_83
 	dc.w	1,15
 	dc.l	$00000000
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10352,7 +11304,7 @@ gv_20:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_76
+	dc.l	wy_20_84
 	dc.w	1,15
 	dc.l	$00000040
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10361,7 +11313,7 @@ gv_20:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_77
+	dc.l	wy_20_85
 	dc.w	1,15
 	dc.l	$00000080
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10370,7 +11322,7 @@ gv_20:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_78
+	dc.l	wy_20_86
 	dc.w	1,15
 	dc.l	$00000010
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10379,7 +11331,7 @@ gv_20:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_79
+	dc.l	wy_20_87
 	dc.w	1,15
 	dc.l	$00000050
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10388,7 +11340,7 @@ gv_20:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_80
+	dc.l	wy_20_88
 	dc.w	1,15
 	dc.l	$00000090
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10397,7 +11349,7 @@ gv_20:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_81
+	dc.l	wy_20_89
 	dc.w	1,15
 	dc.l	$00000020
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10406,7 +11358,7 @@ gv_20:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_82
+	dc.l	wy_20_90
 	dc.w	1,15
 	dc.l	$00000060
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10415,7 +11367,7 @@ gv_20:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_83
+	dc.l	wy_20_91
 	dc.w	1,15
 	dc.l	$000000a0
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10424,7 +11376,7 @@ gv_20:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_84
+	dc.l	wy_20_92
 	dc.w	1,15
 	dc.l	$00000030
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10433,7 +11385,7 @@ gv_20:
 	dc.l	$00000000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_85
+	dc.l	wy_20_93
 	dc.w	1,15
 	dc.l	$00000070
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10442,7 +11394,7 @@ gv_20:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_86
+	dc.l	wy_20_94
 	dc.w	1,15
 	dc.l	$000000b0
 	dc.l	$3ffe0000,$aaaaaaaa,$aaaaaaab
@@ -10451,7 +11403,7 @@ gv_20:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_20_87
+	dc.l	wy_20_95
 	cnop	0,4
 gv_21:
 	dc.w	2,15
@@ -12852,6 +13804,492 @@ gv_23:
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_23_44
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$40000000,$80000000,$08abc28f
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_45
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$40000000,$80000000,$08abc28f
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_46
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$40000000,$80000000,$08abc28f
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_47
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$40000000,$80000000,$08abc28f
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f334,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_48
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$40000000,$80000000,$08abc290
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f334,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_49
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$40000000,$80000000,$08abc291
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f334,$00000001
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_50
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$40000000,$80000000,$08abc291
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f334,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_51
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$40000000,$80000000,$08abc291
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f334,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_52
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$40000000,$80000000,$08abc291
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f334,$00000001
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_53
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$3fff0000,$80000000,$08abc28f
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$0455e147
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_54
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$3fff0000,$80000000,$08abc28f
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$0455e147
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_55
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$3fff0000,$80000000,$08abc28f
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$0455e147
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_56
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$3fff0000,$80000000,$08abc28f
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$0455e148
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_57
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$3fff0000,$80000000,$08abc290
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$0455e148
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_58
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$3fff0000,$80000000,$08abc291
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$0455e148
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_59
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$3fff0000,$80000000,$08abc291
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$0455e148
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_60
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$3fff0000,$80000000,$08abc291
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$0455e148
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_61
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$3fff0000,$80000000,$08abc291
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$0455e149
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_62
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$40000000,$c1b1cd12,$216da320
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$deadbeee,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_63
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$40000000,$c1b1cd12,$216da320
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$deadbeee,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_64
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$40000000,$c1b1cd12,$216da320
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$deadbeee,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_65
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$40000000,$c1b1cd12,$216da320
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$deadbeef,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_66
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$40000000,$c1b1cd12,$216da321
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$deadbeef,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_67
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$40000000,$c1b1cd12,$216da322
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$deadbeef,$00000001
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_68
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$40000000,$c1b1cd12,$216da322
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$deadbeef,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_69
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$40000000,$c1b1cd12,$216da322
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$deadbeef,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_70
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$40000000,$c1b1cd12,$216da322
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$deadbeef,$00000001
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_71
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$3fff0000,$c1b1cd12,$216da320
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$9d752642,$18ee576e
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_72
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$3fff0000,$c1b1cd12,$216da320
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$9d752642,$18ee576d
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_73
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$3fff0000,$c1b1cd12,$216da320
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$9d752642,$18ee576d
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_74
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$3fff0000,$c1b1cd12,$216da320
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$9d752642,$18ee576e
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_75
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$3fff0000,$c1b1cd12,$216da321
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$9d752642,$18ee576e
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_76
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$3fff0000,$c1b1cd12,$216da322
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$9d752642,$18ee576e
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_77
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$3fff0000,$c1b1cd12,$216da322
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$9d752642,$18ee576e
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_78
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$3fff0000,$c1b1cd12,$216da322
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$9d752642,$18ee576e
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_79
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$3fff0000,$c1b1cd12,$216da322
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$9d752642,$18ee576f
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_80
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$40000000,$fffffffe,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$fffffffe,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_81
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$40000000,$fffffffe,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$fffffffe,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_82
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$40000000,$fffffffe,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$fffffffe,$ffffffff
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_83
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$40000000,$fffffffe,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_84
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$40000000,$fffffffe,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$ffffffff,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_85
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$40000000,$fffffffe,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$ffffffff,$00000001
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_86
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$40000000,$fffffffe,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_87
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$40000000,$fffffffe,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$ffffffff,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_88
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$40000000,$fffffffe,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$ffffffff,$00000001
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_89
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$3fff0000,$fffffffe,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$44d97150
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_90
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$3fff0000,$fffffffe,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$44d97150
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_91
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$3fff0000,$fffffffe,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$44d97150
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_92
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$3fff0000,$fffffffe,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$44d97151
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_93
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$3fff0000,$fffffffe,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$44d97150
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_94
+	dc.w	19,15
+	dc.l	$00000000
+	dc.l	$3fff0000,$fffffffe,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$44d97151
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_95
+	dc.w	19,15
+	dc.l	$00000010
+	dc.l	$3fff0000,$fffffffe,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$44d97150
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_96
+	dc.w	19,15
+	dc.l	$00000020
+	dc.l	$3fff0000,$fffffffe,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$44d97150
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_97
+	dc.w	19,15
+	dc.l	$00000030
+	dc.l	$3fff0000,$fffffffe,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$b504f333,$44d97151
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_23_98
 	cnop	0,4
 gv_24:
 	dc.w	18,15
@@ -14014,22 +15452,382 @@ gv_27:
 	dc.l	wy_27_43
 	dc.w	30,11
 	dc.l	$00000000
-	dc.l	$40000000,$accccccc,$cccccccd
+	dc.l	$3ffe0000,$c0000000,$00000000
 	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40000000,$c0000000,$00000000
+	dc.l	$3fff0000,$80000000,$00000000
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_27_44
 	dc.w	30,11
 	dc.l	$00000010
+	dc.l	$3ffe0000,$c0000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$04000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_45
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$3ffe0000,$c0000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$04000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_46
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$3ffe0000,$c0000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$3fff0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_47
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$403d0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_48
+	dc.w	30,11
+	dc.l	$00000010
+	dc.l	$403d0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_49
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$403d0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_50
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$403d0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_51
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$403d0000,$80000000,$00000003
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000004
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_52
+	dc.w	30,11
+	dc.l	$00000010
+	dc.l	$403d0000,$80000000,$00000003
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_53
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$403d0000,$80000000,$00000003
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_54
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$403d0000,$80000000,$00000003
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000004
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_55
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$403d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_56
+	dc.w	30,11
+	dc.l	$00000010
+	dc.l	$403d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_57
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$403d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_58
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$403d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_59
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$c03d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$c03e0000,$80000000,$00000000
+	dc.l	$08000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_60
+	dc.w	30,11
+	dc.l	$00000010
+	dc.l	$c03d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$c03d0000,$ffffffff,$fffffffe
+	dc.l	$08000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_61
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$c03d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$c03e0000,$80000000,$00000000
+	dc.l	$08000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_62
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$c03d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$c03d0000,$ffffffff,$fffffffe
+	dc.l	$08000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_63
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_64
+	dc.w	30,11
+	dc.l	$00000010
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_65
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_66
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_67
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_68
+	dc.w	30,11
+	dc.l	$00000010
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_69
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_70
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_71
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_72
+	dc.w	30,11
+	dc.l	$00000010
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_73
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_74
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_75
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_76
+	dc.w	30,11
+	dc.l	$00000010
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_77
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_78
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_79
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_80
+	dc.w	30,11
+	dc.l	$00000010
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_81
+	dc.w	30,11
+	dc.l	$00000020
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_82
+	dc.w	30,11
+	dc.l	$00000030
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_83
+	dc.w	30,11
+	dc.l	$00000000
+	dc.l	$40000000,$accccccc,$cccccccd
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$40000000,$c0000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_27_84
+	dc.w	30,11
+	dc.l	$00000010
 	dc.l	$40000000,$accccccc,$cccccccd
 	dc.l	$40010000,$e0000000,$00000000
 	dc.l	$40000000,$80000000,$00000000
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_45
+	dc.l	wy_27_85
 	dc.w	30,11
 	dc.l	$00000020
 	dc.l	$40000000,$accccccc,$cccccccd
@@ -14038,7 +15836,7 @@ gv_27:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_46
+	dc.l	wy_27_86
 	dc.w	30,11
 	dc.l	$00000030
 	dc.l	$40000000,$accccccc,$cccccccd
@@ -14047,7 +15845,7 @@ gv_27:
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_47
+	dc.l	wy_27_87
 	dc.w	30,11
 	dc.l	$00000000
 	dc.l	$c0000000,$accccccc,$cccccccd
@@ -14056,7 +15854,7 @@ gv_27:
 	dc.l	$08000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_48
+	dc.l	wy_27_88
 	dc.w	30,11
 	dc.l	$00000010
 	dc.l	$c0000000,$accccccc,$cccccccd
@@ -14065,7 +15863,7 @@ gv_27:
 	dc.l	$08000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_49
+	dc.l	wy_27_89
 	dc.w	30,11
 	dc.l	$00000020
 	dc.l	$c0000000,$accccccc,$cccccccd
@@ -14074,7 +15872,7 @@ gv_27:
 	dc.l	$08000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_50
+	dc.l	wy_27_90
 	dc.w	30,11
 	dc.l	$00000030
 	dc.l	$c0000000,$accccccc,$cccccccd
@@ -14083,79 +15881,7 @@ gv_27:
 	dc.l	$08000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_51
-	dc.w	30,11
-	dc.l	$00000000
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$00000000,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_52
-	dc.w	30,11
-	dc.l	$00000010
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$00000000,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_53
-	dc.w	30,11
-	dc.l	$00000020
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$00000000,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_54
-	dc.w	30,11
-	dc.l	$00000030
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$00000000,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_55
-	dc.w	30,11
-	dc.l	$00000000
-	dc.l	$3ffe0000,$c0000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$3fff0000,$80000000,$00000000
-	dc.l	$00000208,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_56
-	dc.w	30,11
-	dc.l	$00000010
-	dc.l	$3ffe0000,$c0000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$04000208,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_57
-	dc.w	30,11
-	dc.l	$00000020
-	dc.l	$3ffe0000,$c0000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$04000208,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_58
-	dc.w	30,11
-	dc.l	$00000030
-	dc.l	$3ffe0000,$c0000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$3fff0000,$80000000,$00000000
-	dc.l	$00000208,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_27_59
+	dc.l	wy_27_91
 	cnop	0,4
 gv_28:
 	dc.w	31,11
@@ -14358,22 +16084,202 @@ gv_28:
 	dc.l	wy_28_21
 	dc.w	31,11
 	dc.l	$00000000
-	dc.l	$40000000,$accccccc,$cccccccd
+	dc.l	$3ffe0000,$c0000000,$00000000
 	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40000000,$80000000,$00000000
-	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$04000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_28_22
 	dc.w	31,11
 	dc.l	$00000030
+	dc.l	$3ffe0000,$c0000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$04000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_23
+	dc.w	31,11
+	dc.l	$00000000
+	dc.l	$403d0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_24
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$403d0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_25
+	dc.w	31,11
+	dc.l	$00000000
+	dc.l	$403d0000,$80000000,$00000003
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_26
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$403d0000,$80000000,$00000003
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_27
+	dc.w	31,11
+	dc.l	$00000000
+	dc.l	$403d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_28
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$403d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_29
+	dc.w	31,11
+	dc.l	$00000000
+	dc.l	$c03d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$c03d0000,$ffffffff,$fffffffe
+	dc.l	$08000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_30
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$c03d0000,$ffffffff,$ffffffff
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$c03d0000,$ffffffff,$fffffffe
+	dc.l	$08000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_31
+	dc.w	31,11
+	dc.l	$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_32
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_33
+	dc.w	31,11
+	dc.l	$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_34
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403d0000,$ffffffff,$fffffffe
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_35
+	dc.w	31,11
+	dc.l	$00000000
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_36
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000001
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_37
+	dc.w	31,11
+	dc.l	$00000000
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_38
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$403e0000,$80000000,$00000002
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_39
+	dc.w	31,11
+	dc.l	$00000000
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_40
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$40450000,$80000000,$00000000
+	dc.l	$00000000,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_41
+	dc.w	31,11
+	dc.l	$00000000
 	dc.l	$40000000,$accccccc,$cccccccd
 	dc.l	$40010000,$e0000000,$00000000
 	dc.l	$40000000,$80000000,$00000000
 	dc.l	$00000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_28_23
+	dc.l	wy_28_42
+	dc.w	31,11
+	dc.l	$00000030
+	dc.l	$40000000,$accccccc,$cccccccd
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$40000000,$80000000,$00000000
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_28_43
 	dc.w	31,11
 	dc.l	$00000000
 	dc.l	$c0000000,$accccccc,$cccccccd
@@ -14382,7 +16288,7 @@ gv_28:
 	dc.l	$08000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_28_24
+	dc.l	wy_28_44
 	dc.w	31,11
 	dc.l	$00000030
 	dc.l	$c0000000,$accccccc,$cccccccd
@@ -14391,43 +16297,7 @@ gv_28:
 	dc.l	$08000208,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_28_25
-	dc.w	31,11
-	dc.l	$00000000
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$00000000,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_28_26
-	dc.w	31,11
-	dc.l	$00000030
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40450000,$80000000,$00000000
-	dc.l	$00000000,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_28_27
-	dc.w	31,11
-	dc.l	$00000000
-	dc.l	$3ffe0000,$c0000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$04000208,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_28_28
-	dc.w	31,11
-	dc.l	$00000030
-	dc.l	$3ffe0000,$c0000000,$00000000
-	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$04000208,$ffffffff
-	dc.l	$00000000,$00000000,$00000000
-	dc.l	$ffffffff,$ffffffff,$ffffffff
-	dc.l	wy_28_29
+	dc.l	wy_28_45
 	cnop	0,4
 gv_29:
 	dc.w	32,3
@@ -15933,7 +17803,7 @@ gv_32:
 	dc.w	7,3
 	dc.l	$00000000
 	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40450000,$80000000,$00000000
+	dc.l	$40450000,$80000000,$00000007
 	dc.l	$40000000,$80000000,$00000000
 	dc.l	$00120000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
@@ -16637,7 +18507,7 @@ gv_33:
 	dc.w	8,3
 	dc.l	$00000000
 	dc.l	$40010000,$e0000000,$00000000
-	dc.l	$40450000,$80000000,$00000000
+	dc.l	$40450000,$80000000,$00000007
 	dc.l	$40000000,$80000000,$00000000
 	dc.l	$00120000,$ffffffff
 	dc.l	$00000000,$00000000,$00000000
@@ -20604,6 +22474,24 @@ gv_56:
 	dc.l	$00000000,$00000000,$00000000
 	dc.l	$ffffffff,$ffffffff,$ffffffff
 	dc.l	wy_56_27
+	dc.w	93,3
+	dc.l	$00000010
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$75250000,$c4605202,$8a20979a
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_56_28
+	dc.w	93,3
+	dc.l	$00000020
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$40010000,$e0000000,$00000000
+	dc.l	$75250000,$c4605202,$8a20979a
+	dc.l	$00000208,$ffffffff
+	dc.l	$00000000,$00000000,$00000000
+	dc.l	$ffffffff,$ffffffff,$ffffffff
+	dc.l	wy_56_29
 gn_0:	dc.b	"conv_in_b",0
 wy_0_0:	dc.b	"fmove_b_in src=raw dst=7 rn.x: byte 00 sign-extended",0
 wy_0_1:	dc.b	"fmove_b_in src=raw dst=7 rn.x: byte 01 sign-extended",0
@@ -20695,26 +22583,28 @@ wy_3_10:	dc.b	"fmove_s_in src=raw dst=7 rn.x: single denormal 00000001 converts 
 wy_3_11:	dc.b	"fmove_s_in src=raw dst=7 rn.x: single denormal 807fffff converts exactly (6888x; 040/060 trap instead)",0
 gn_4:	dc.b	"conv_in_d",0
 wy_4_0:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 0000000000000000",0
-wy_4_1:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 3ff0000000000000",0
-wy_4_2:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double c009000000000000",0
-wy_4_3:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 7fefffffffffffff",0
-wy_4_4:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 0010000000000000",0
-wy_4_5:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 7ff0000000000000",0
-wy_4_6:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double fff0000000000000",0
-wy_4_7:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 3fb999999999999a",0
-wy_4_8:	dc.b	"fmove_d_in src=raw dst=7 rn.s: double 3fb999999999999a",0
-wy_4_9:	dc.b	"fmove_d_in src=raw dst=7 rn.d: double 3fb999999999999a",0
-wy_4_10:	dc.b	"fmove_d_in src=raw dst=7 rz.x: double 3fb999999999999a",0
-wy_4_11:	dc.b	"fmove_d_in src=raw dst=7 rz.s: double 3fb999999999999a",0
-wy_4_12:	dc.b	"fmove_d_in src=raw dst=7 rz.d: double 3fb999999999999a",0
-wy_4_13:	dc.b	"fmove_d_in src=raw dst=7 rm.x: double 3fb999999999999a",0
-wy_4_14:	dc.b	"fmove_d_in src=raw dst=7 rm.s: double 3fb999999999999a",0
-wy_4_15:	dc.b	"fmove_d_in src=raw dst=7 rm.d: double 3fb999999999999a",0
-wy_4_16:	dc.b	"fmove_d_in src=raw dst=7 rp.x: double 3fb999999999999a",0
-wy_4_17:	dc.b	"fmove_d_in src=raw dst=7 rp.s: double 3fb999999999999a",0
-wy_4_18:	dc.b	"fmove_d_in src=raw dst=7 rp.d: double 3fb999999999999a",0
-wy_4_19:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double SNaN: SNAN set, result quieted",0
-wy_4_20:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double denormal converts exactly (6888x)",0
+wy_4_1:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 8000000000000000",0
+wy_4_2:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 3ff0000000000000",0
+wy_4_3:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double c009000000000000",0
+wy_4_4:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 7fefffffffffffff",0
+wy_4_5:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 0010000000000000",0
+wy_4_6:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 7ff0000000000000",0
+wy_4_7:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double fff0000000000000",0
+wy_4_8:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double 3fb999999999999a",0
+wy_4_9:	dc.b	"fmove_d_in src=raw dst=7 rn.s: double 3fb999999999999a",0
+wy_4_10:	dc.b	"fmove_d_in src=raw dst=7 rn.d: double 3fb999999999999a",0
+wy_4_11:	dc.b	"fmove_d_in src=raw dst=7 rz.x: double 3fb999999999999a",0
+wy_4_12:	dc.b	"fmove_d_in src=raw dst=7 rz.s: double 3fb999999999999a",0
+wy_4_13:	dc.b	"fmove_d_in src=raw dst=7 rz.d: double 3fb999999999999a",0
+wy_4_14:	dc.b	"fmove_d_in src=raw dst=7 rm.x: double 3fb999999999999a",0
+wy_4_15:	dc.b	"fmove_d_in src=raw dst=7 rm.s: double 3fb999999999999a",0
+wy_4_16:	dc.b	"fmove_d_in src=raw dst=7 rm.d: double 3fb999999999999a",0
+wy_4_17:	dc.b	"fmove_d_in src=raw dst=7 rp.x: double 3fb999999999999a",0
+wy_4_18:	dc.b	"fmove_d_in src=raw dst=7 rp.s: double 3fb999999999999a",0
+wy_4_19:	dc.b	"fmove_d_in src=raw dst=7 rp.d: double 3fb999999999999a",0
+wy_4_20:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double QNaN -> extended NaN, fraction left-justified (j don't care)",0
+wy_4_21:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double SNaN: SNAN set, result quieted",0
+wy_4_22:	dc.b	"fmove_d_in src=raw dst=7 rn.x: double denormal converts exactly (6888x)",0
 gn_5:	dc.b	"conv_in_x",0
 wy_5_0:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended +0",0
 wy_5_1:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended -0",0
@@ -20726,18 +22616,22 @@ wy_5_6:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended m*2^16383",0
 wy_5_7:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended qnan",0
 wy_5_8:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended -qnan",0
 wy_5_9:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended qnan",0
-wy_5_10:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended SNaN: SNAN set, result quieted (bit 62 set)",0
-wy_5_11:	dc.b	"fmove_x_in src=raw dst=7 rn.s: 1+2^-40+2^-63 rounded to the FPCR precision",0
-wy_5_12:	dc.b	"fmove_x_in src=raw dst=7 rn.d: 1+2^-40+2^-63 rounded to the FPCR precision",0
-wy_5_13:	dc.b	"fmove_x_in src=raw dst=7 rz.s: 1+2^-40+2^-63 rounded to the FPCR precision",0
-wy_5_14:	dc.b	"fmove_x_in src=raw dst=7 rz.d: 1+2^-40+2^-63 rounded to the FPCR precision",0
-wy_5_15:	dc.b	"fmove_x_in src=raw dst=7 rm.s: 1+2^-40+2^-63 rounded to the FPCR precision",0
-wy_5_16:	dc.b	"fmove_x_in src=raw dst=7 rm.d: 1+2^-40+2^-63 rounded to the FPCR precision",0
-wy_5_17:	dc.b	"fmove_x_in src=raw dst=7 rp.s: 1+2^-40+2^-63 rounded to the FPCR precision",0
-wy_5_18:	dc.b	"fmove_x_in src=raw dst=7 rp.d: 1+2^-40+2^-63 rounded to the FPCR precision",0
-wy_5_19:	dc.b	"fmove_x_in src=raw dst=7 rn.x: unnormal $3FFF 40000000 00000000 is normalized to 0.5 (6888x)",0
-wy_5_20:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended denormal (6888x)",0
-wy_5_21:	dc.b	"fmove_x_in src=raw dst=7 rn.x: +0",0
+wy_5_10:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended +inf with j=1 (j bit of result not checked)",0
+wy_5_11:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended -inf with j=1 (j bit of result not checked)",0
+wy_5_12:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended SNaN: SNAN set, result quieted (bit 62 set)",0
+wy_5_13:	dc.b	"fmove_x_in src=raw dst=7 rn.s: 1+2^-40+2^-63 rounded to the FPCR precision",0
+wy_5_14:	dc.b	"fmove_x_in src=raw dst=7 rn.d: 1+2^-40+2^-63 rounded to the FPCR precision",0
+wy_5_15:	dc.b	"fmove_x_in src=raw dst=7 rz.s: 1+2^-40+2^-63 rounded to the FPCR precision",0
+wy_5_16:	dc.b	"fmove_x_in src=raw dst=7 rz.d: 1+2^-40+2^-63 rounded to the FPCR precision",0
+wy_5_17:	dc.b	"fmove_x_in src=raw dst=7 rm.s: 1+2^-40+2^-63 rounded to the FPCR precision",0
+wy_5_18:	dc.b	"fmove_x_in src=raw dst=7 rm.d: 1+2^-40+2^-63 rounded to the FPCR precision",0
+wy_5_19:	dc.b	"fmove_x_in src=raw dst=7 rp.s: 1+2^-40+2^-63 rounded to the FPCR precision",0
+wy_5_20:	dc.b	"fmove_x_in src=raw dst=7 rp.d: 1+2^-40+2^-63 rounded to the FPCR precision",0
+wy_5_21:	dc.b	"fmove_x_in src=raw dst=7 rn.x: unnormal $3FFF 40000000 00000000 is normalized to 0.5 (6888x)",0
+wy_5_22:	dc.b	"fmove_x_in src=raw dst=7 rn.x: pseudo-denormal $0000 80000000 00000000 = 2^-16383 normal on 6888x",0
+wy_5_23:	dc.b	"fmove_x_in src=raw dst=7 rn.x: pseudo-zero $4000 00000000 00000000 normalizes to +0 (6888x)",0
+wy_5_24:	dc.b	"fmove_x_in src=raw dst=7 rn.x: extended denormal (6888x)",0
+wy_5_25:	dc.b	"fmove_x_in src=raw dst=7 rn.x: +0",0
 gn_6:	dc.b	"conv_in_p",0
 wy_6_0:	dc.b	"fmove_p_in src=raw dst=7 rn.x: packed 00000001 00000000 00000000",0
 wy_6_1:	dc.b	"fmove_p_in src=raw dst=7 rn.x: packed 80010001 25000000 00000000",0
@@ -20791,12 +22685,20 @@ wy_7_36:	dc.b	"fmove_b_out src=- dst=-128 rn.x: rounded to integer in the FPCR m
 wy_7_37:	dc.b	"fmove_b_out src=- dst=-128 rz.x: rounded to integer in the FPCR mode = -128",0
 wy_7_38:	dc.b	"fmove_b_out src=- dst=-128 rm.x: rounded to integer in the FPCR mode = -128",0
 wy_7_39:	dc.b	"fmove_b_out src=- dst=-128 rp.x: rounded to integer in the FPCR mode = -128",0
-wy_7_40:	dc.b	"fmove_b_out src=- dst=+0 rn.x: zero",0
-wy_7_41:	dc.b	"fmove_b_out src=- dst=-0 rn.x: zero",0
-wy_7_42:	dc.b	"fmove_b_out src=- dst=128 rn.x: integer overflow: OPERR (stored value not checked)",0
-wy_7_43:	dc.b	"fmove_b_out src=- dst=-129 rn.x: integer overflow: OPERR (stored value not checked)",0
-wy_7_44:	dc.b	"fmove_b_out src=- dst=+inf rn.x: infinity: OPERR (stored value not checked)",0
-wy_7_45:	dc.b	"fmove_b_out src=- dst=qnan rn.x: NaN: OPERR (stored value not checked)",0
+wy_7_40:	dc.b	"fmove_b_out src=- dst=255/2 rn.x: rounding-boundary integer overflow: OPERR (stored value not checked)",0
+wy_7_41:	dc.b	"fmove_b_out src=- dst=255/2 rz.x: rounding boundary stays in range = 127",0
+wy_7_42:	dc.b	"fmove_b_out src=- dst=255/2 rm.x: rounding boundary stays in range = 127",0
+wy_7_43:	dc.b	"fmove_b_out src=- dst=255/2 rp.x: rounding-boundary integer overflow: OPERR (stored value not checked)",0
+wy_7_44:	dc.b	"fmove_b_out src=- dst=-257/2 rn.x: rounding boundary stays in range = -128",0
+wy_7_45:	dc.b	"fmove_b_out src=- dst=-257/2 rz.x: rounding boundary stays in range = -128",0
+wy_7_46:	dc.b	"fmove_b_out src=- dst=-257/2 rm.x: rounding-boundary integer overflow: OPERR (stored value not checked)",0
+wy_7_47:	dc.b	"fmove_b_out src=- dst=-257/2 rp.x: rounding boundary stays in range = -128",0
+wy_7_48:	dc.b	"fmove_b_out src=- dst=+0 rn.x: zero",0
+wy_7_49:	dc.b	"fmove_b_out src=- dst=-0 rn.x: zero",0
+wy_7_50:	dc.b	"fmove_b_out src=- dst=128 rn.x: integer overflow: OPERR (stored value not checked)",0
+wy_7_51:	dc.b	"fmove_b_out src=- dst=-129 rn.x: integer overflow: OPERR (stored value not checked)",0
+wy_7_52:	dc.b	"fmove_b_out src=- dst=+inf rn.x: infinity: OPERR (stored value not checked)",0
+wy_7_53:	dc.b	"fmove_b_out src=- dst=qnan rn.x: NaN: OPERR (stored value not checked)",0
 gn_8:	dc.b	"conv_out_w",0
 wy_8_0:	dc.b	"fmove_w_out src=- dst=5/2 rn.x: rounded to integer in the FPCR mode = 2",0
 wy_8_1:	dc.b	"fmove_w_out src=- dst=5/2 rz.x: rounded to integer in the FPCR mode = 2",0
@@ -20838,12 +22740,20 @@ wy_8_36:	dc.b	"fmove_w_out src=- dst=-32768 rn.x: rounded to integer in the FPCR
 wy_8_37:	dc.b	"fmove_w_out src=- dst=-32768 rz.x: rounded to integer in the FPCR mode = -32768",0
 wy_8_38:	dc.b	"fmove_w_out src=- dst=-32768 rm.x: rounded to integer in the FPCR mode = -32768",0
 wy_8_39:	dc.b	"fmove_w_out src=- dst=-32768 rp.x: rounded to integer in the FPCR mode = -32768",0
-wy_8_40:	dc.b	"fmove_w_out src=- dst=+0 rn.x: zero",0
-wy_8_41:	dc.b	"fmove_w_out src=- dst=-0 rn.x: zero",0
-wy_8_42:	dc.b	"fmove_w_out src=- dst=32768 rn.x: integer overflow: OPERR (stored value not checked)",0
-wy_8_43:	dc.b	"fmove_w_out src=- dst=-32769 rn.x: integer overflow: OPERR (stored value not checked)",0
-wy_8_44:	dc.b	"fmove_w_out src=- dst=+inf rn.x: infinity: OPERR (stored value not checked)",0
-wy_8_45:	dc.b	"fmove_w_out src=- dst=qnan rn.x: NaN: OPERR (stored value not checked)",0
+wy_8_40:	dc.b	"fmove_w_out src=- dst=65535/2 rn.x: rounding-boundary integer overflow: OPERR (stored value not checked)",0
+wy_8_41:	dc.b	"fmove_w_out src=- dst=65535/2 rz.x: rounding boundary stays in range = 32767",0
+wy_8_42:	dc.b	"fmove_w_out src=- dst=65535/2 rm.x: rounding boundary stays in range = 32767",0
+wy_8_43:	dc.b	"fmove_w_out src=- dst=65535/2 rp.x: rounding-boundary integer overflow: OPERR (stored value not checked)",0
+wy_8_44:	dc.b	"fmove_w_out src=- dst=-65537/2 rn.x: rounding boundary stays in range = -32768",0
+wy_8_45:	dc.b	"fmove_w_out src=- dst=-65537/2 rz.x: rounding boundary stays in range = -32768",0
+wy_8_46:	dc.b	"fmove_w_out src=- dst=-65537/2 rm.x: rounding-boundary integer overflow: OPERR (stored value not checked)",0
+wy_8_47:	dc.b	"fmove_w_out src=- dst=-65537/2 rp.x: rounding boundary stays in range = -32768",0
+wy_8_48:	dc.b	"fmove_w_out src=- dst=+0 rn.x: zero",0
+wy_8_49:	dc.b	"fmove_w_out src=- dst=-0 rn.x: zero",0
+wy_8_50:	dc.b	"fmove_w_out src=- dst=32768 rn.x: integer overflow: OPERR (stored value not checked)",0
+wy_8_51:	dc.b	"fmove_w_out src=- dst=-32769 rn.x: integer overflow: OPERR (stored value not checked)",0
+wy_8_52:	dc.b	"fmove_w_out src=- dst=+inf rn.x: infinity: OPERR (stored value not checked)",0
+wy_8_53:	dc.b	"fmove_w_out src=- dst=qnan rn.x: NaN: OPERR (stored value not checked)",0
 gn_9:	dc.b	"conv_out_l",0
 wy_9_0:	dc.b	"fmove_l_out src=- dst=5/2 rn.x: rounded to integer in the FPCR mode = 2",0
 wy_9_1:	dc.b	"fmove_l_out src=- dst=5/2 rz.x: rounded to integer in the FPCR mode = 2",0
@@ -20885,12 +22795,20 @@ wy_9_36:	dc.b	"fmove_l_out src=- dst=-2147483648 rn.x: rounded to integer in the
 wy_9_37:	dc.b	"fmove_l_out src=- dst=-2147483648 rz.x: rounded to integer in the FPCR mode = -2147483648",0
 wy_9_38:	dc.b	"fmove_l_out src=- dst=-2147483648 rm.x: rounded to integer in the FPCR mode = -2147483648",0
 wy_9_39:	dc.b	"fmove_l_out src=- dst=-2147483648 rp.x: rounded to integer in the FPCR mode = -2147483648",0
-wy_9_40:	dc.b	"fmove_l_out src=- dst=+0 rn.x: zero",0
-wy_9_41:	dc.b	"fmove_l_out src=- dst=-0 rn.x: zero",0
-wy_9_42:	dc.b	"fmove_l_out src=- dst=2147483648 rn.x: integer overflow: OPERR (stored value not checked)",0
-wy_9_43:	dc.b	"fmove_l_out src=- dst=-2147483649 rn.x: integer overflow: OPERR (stored value not checked)",0
-wy_9_44:	dc.b	"fmove_l_out src=- dst=+inf rn.x: infinity: OPERR (stored value not checked)",0
-wy_9_45:	dc.b	"fmove_l_out src=- dst=qnan rn.x: NaN: OPERR (stored value not checked)",0
+wy_9_40:	dc.b	"fmove_l_out src=- dst=m*2^30 rn.x: rounding-boundary integer overflow: OPERR (stored value not checked)",0
+wy_9_41:	dc.b	"fmove_l_out src=- dst=m*2^30 rz.x: rounding boundary stays in range = 2147483647",0
+wy_9_42:	dc.b	"fmove_l_out src=- dst=m*2^30 rm.x: rounding boundary stays in range = 2147483647",0
+wy_9_43:	dc.b	"fmove_l_out src=- dst=m*2^30 rp.x: rounding-boundary integer overflow: OPERR (stored value not checked)",0
+wy_9_44:	dc.b	"fmove_l_out src=- dst=-m*2^31 rn.x: rounding boundary stays in range = -2147483648",0
+wy_9_45:	dc.b	"fmove_l_out src=- dst=-m*2^31 rz.x: rounding boundary stays in range = -2147483648",0
+wy_9_46:	dc.b	"fmove_l_out src=- dst=-m*2^31 rm.x: rounding-boundary integer overflow: OPERR (stored value not checked)",0
+wy_9_47:	dc.b	"fmove_l_out src=- dst=-m*2^31 rp.x: rounding boundary stays in range = -2147483648",0
+wy_9_48:	dc.b	"fmove_l_out src=- dst=+0 rn.x: zero",0
+wy_9_49:	dc.b	"fmove_l_out src=- dst=-0 rn.x: zero",0
+wy_9_50:	dc.b	"fmove_l_out src=- dst=2147483648 rn.x: integer overflow: OPERR (stored value not checked)",0
+wy_9_51:	dc.b	"fmove_l_out src=- dst=-2147483649 rn.x: integer overflow: OPERR (stored value not checked)",0
+wy_9_52:	dc.b	"fmove_l_out src=- dst=+inf rn.x: infinity: OPERR (stored value not checked)",0
+wy_9_53:	dc.b	"fmove_l_out src=- dst=qnan rn.x: NaN: OPERR (stored value not checked)",0
 gn_10:	dc.b	"conv_out_s",0
 wy_10_0:	dc.b	"fmove_s_out src=- dst=1 rn.x: rounded to the destination format and range; CC unchanged",0
 wy_10_1:	dc.b	"fmove_s_out src=- dst=1 rz.x: rounded to the destination format and range; CC unchanged",0
@@ -20948,13 +22866,41 @@ wy_10_52:	dc.b	"fmove_s_out src=- dst=2^-16000 rn.x: rounded to the destination 
 wy_10_53:	dc.b	"fmove_s_out src=- dst=2^-16000 rz.x: rounded to the destination format and range; CC unchanged",0
 wy_10_54:	dc.b	"fmove_s_out src=- dst=2^-16000 rm.x: rounded to the destination format and range; CC unchanged",0
 wy_10_55:	dc.b	"fmove_s_out src=- dst=2^-16000 rp.x: rounded to the destination format and range; CC unchanged",0
-wy_10_56:	dc.b	"fmove_s_out src=- dst=+0 rn.x: special value",0
-wy_10_57:	dc.b	"fmove_s_out src=- dst=-0 rn.x: special value",0
-wy_10_58:	dc.b	"fmove_s_out src=- dst=+inf rn.x: special value",0
-wy_10_59:	dc.b	"fmove_s_out src=- dst=-inf rn.x: special value",0
-wy_10_60:	dc.b	"fmove_s_out src=- dst=qnan rn.x: special value",0
-wy_10_61:	dc.b	"fmove_s_out src=- dst=-qnan rn.x: special value",0
-wy_10_62:	dc.b	"fmove_s_out src=- dst=snan rn.x: SNaN register: SNAN set, quiet NaN stored",0
+wy_10_56:	dc.b	"fmove_s_out src=- dst=m*2^-148 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_10_57:	dc.b	"fmove_s_out src=- dst=m*2^-148 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_10_58:	dc.b	"fmove_s_out src=- dst=m*2^-148 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_10_59:	dc.b	"fmove_s_out src=- dst=m*2^-148 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_10_60:	dc.b	"fmove_s_out src=- dst=m*2^127 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_10_61:	dc.b	"fmove_s_out src=- dst=m*2^127 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_10_62:	dc.b	"fmove_s_out src=- dst=m*2^127 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_10_63:	dc.b	"fmove_s_out src=- dst=m*2^127 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_10_64:	dc.b	"fmove_s_out src=- dst=m*2^127 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_10_65:	dc.b	"fmove_s_out src=- dst=m*2^127 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_10_66:	dc.b	"fmove_s_out src=- dst=m*2^127 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_10_67:	dc.b	"fmove_s_out src=- dst=m*2^127 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_10_68:	dc.b	"fmove_s_out src=- dst=-m*2^127 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_10_69:	dc.b	"fmove_s_out src=- dst=-m*2^127 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_10_70:	dc.b	"fmove_s_out src=- dst=-m*2^127 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_10_71:	dc.b	"fmove_s_out src=- dst=-m*2^127 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_10_72:	dc.b	"fmove_s_out src=- dst=m*2^-127 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_10_73:	dc.b	"fmove_s_out src=- dst=m*2^-127 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_10_74:	dc.b	"fmove_s_out src=- dst=m*2^-127 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_10_75:	dc.b	"fmove_s_out src=- dst=m*2^-127 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_10_76:	dc.b	"fmove_s_out src=- dst=m*2^-127 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_10_77:	dc.b	"fmove_s_out src=- dst=m*2^-127 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_10_78:	dc.b	"fmove_s_out src=- dst=m*2^-127 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_10_79:	dc.b	"fmove_s_out src=- dst=m*2^-127 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_10_80:	dc.b	"fmove_s_out src=- dst=m*2^0 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_10_81:	dc.b	"fmove_s_out src=- dst=m*2^0 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_10_82:	dc.b	"fmove_s_out src=- dst=m*2^0 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_10_83:	dc.b	"fmove_s_out src=- dst=m*2^0 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_10_84:	dc.b	"fmove_s_out src=- dst=+0 rn.x: special value",0
+wy_10_85:	dc.b	"fmove_s_out src=- dst=-0 rn.x: special value",0
+wy_10_86:	dc.b	"fmove_s_out src=- dst=+inf rn.x: special value",0
+wy_10_87:	dc.b	"fmove_s_out src=- dst=-inf rn.x: special value",0
+wy_10_88:	dc.b	"fmove_s_out src=- dst=qnan rn.x: special value",0
+wy_10_89:	dc.b	"fmove_s_out src=- dst=-qnan rn.x: special value",0
+wy_10_90:	dc.b	"fmove_s_out src=- dst=snan rn.x: SNaN register: SNAN set, quiet NaN stored",0
 gn_11:	dc.b	"conv_out_d",0
 wy_11_0:	dc.b	"fmove_d_out src=- dst=1 rn.x: rounded to the destination format and range; CC unchanged",0
 wy_11_1:	dc.b	"fmove_d_out src=- dst=1 rz.x: rounded to the destination format and range; CC unchanged",0
@@ -21012,13 +22958,37 @@ wy_11_52:	dc.b	"fmove_d_out src=- dst=2^-16000 rn.x: rounded to the destination 
 wy_11_53:	dc.b	"fmove_d_out src=- dst=2^-16000 rz.x: rounded to the destination format and range; CC unchanged",0
 wy_11_54:	dc.b	"fmove_d_out src=- dst=2^-16000 rm.x: rounded to the destination format and range; CC unchanged",0
 wy_11_55:	dc.b	"fmove_d_out src=- dst=2^-16000 rp.x: rounded to the destination format and range; CC unchanged",0
-wy_11_56:	dc.b	"fmove_d_out src=- dst=+0 rn.x: special value",0
-wy_11_57:	dc.b	"fmove_d_out src=- dst=-0 rn.x: special value",0
-wy_11_58:	dc.b	"fmove_d_out src=- dst=+inf rn.x: special value",0
-wy_11_59:	dc.b	"fmove_d_out src=- dst=-inf rn.x: special value",0
-wy_11_60:	dc.b	"fmove_d_out src=- dst=qnan rn.x: special value",0
-wy_11_61:	dc.b	"fmove_d_out src=- dst=-qnan rn.x: special value",0
-wy_11_62:	dc.b	"fmove_d_out src=- dst=snan rn.x: SNaN register: SNAN set, quiet NaN stored",0
+wy_11_56:	dc.b	"fmove_d_out src=- dst=m*2^-1073 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_11_57:	dc.b	"fmove_d_out src=- dst=m*2^-1073 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_11_58:	dc.b	"fmove_d_out src=- dst=m*2^-1073 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_11_59:	dc.b	"fmove_d_out src=- dst=m*2^-1073 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_11_60:	dc.b	"fmove_d_out src=- dst=m*2^1023 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_11_61:	dc.b	"fmove_d_out src=- dst=m*2^1023 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_11_62:	dc.b	"fmove_d_out src=- dst=m*2^1023 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_11_63:	dc.b	"fmove_d_out src=- dst=m*2^1023 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_11_64:	dc.b	"fmove_d_out src=- dst=m*2^1023 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_11_65:	dc.b	"fmove_d_out src=- dst=m*2^1023 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_11_66:	dc.b	"fmove_d_out src=- dst=m*2^1023 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_11_67:	dc.b	"fmove_d_out src=- dst=m*2^1023 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_11_68:	dc.b	"fmove_d_out src=- dst=-m*2^1023 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_11_69:	dc.b	"fmove_d_out src=- dst=-m*2^1023 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_11_70:	dc.b	"fmove_d_out src=- dst=-m*2^1023 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_11_71:	dc.b	"fmove_d_out src=- dst=-m*2^1023 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_11_72:	dc.b	"fmove_d_out src=- dst=m*2^-1023 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_11_73:	dc.b	"fmove_d_out src=- dst=m*2^-1023 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_11_74:	dc.b	"fmove_d_out src=- dst=m*2^-1023 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_11_75:	dc.b	"fmove_d_out src=- dst=m*2^-1023 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_11_76:	dc.b	"fmove_d_out src=- dst=m*2^-1023 rn.x: rounded to the destination format and range; CC unchanged",0
+wy_11_77:	dc.b	"fmove_d_out src=- dst=m*2^-1023 rz.x: rounded to the destination format and range; CC unchanged",0
+wy_11_78:	dc.b	"fmove_d_out src=- dst=m*2^-1023 rm.x: rounded to the destination format and range; CC unchanged",0
+wy_11_79:	dc.b	"fmove_d_out src=- dst=m*2^-1023 rp.x: rounded to the destination format and range; CC unchanged",0
+wy_11_80:	dc.b	"fmove_d_out src=- dst=+0 rn.x: special value",0
+wy_11_81:	dc.b	"fmove_d_out src=- dst=-0 rn.x: special value",0
+wy_11_82:	dc.b	"fmove_d_out src=- dst=+inf rn.x: special value",0
+wy_11_83:	dc.b	"fmove_d_out src=- dst=-inf rn.x: special value",0
+wy_11_84:	dc.b	"fmove_d_out src=- dst=qnan rn.x: special value",0
+wy_11_85:	dc.b	"fmove_d_out src=- dst=-qnan rn.x: special value",0
+wy_11_86:	dc.b	"fmove_d_out src=- dst=snan rn.x: SNaN register: SNAN set, quiet NaN stored",0
 gn_12:	dc.b	"exc_enabled_quiet",0
 wy_12_0:	dc.b	"fadd src=3/2 dst=9/4 rn.x: exceptions enabled, none raised",0
 wy_12_1:	dc.b	"fsub src=3/2 dst=9/4 rn.x: exceptions enabled, none raised",0
@@ -21262,42 +23232,54 @@ wy_19_68:	dc.b	"fadd src=2^-64 dst=m*2^0 rn.x: tie, odd lsb -> up in RN",0
 wy_19_69:	dc.b	"fadd src=2^-64 dst=m*2^0 rz.x: tie, odd lsb -> up in RN",0
 wy_19_70:	dc.b	"fadd src=2^-64 dst=m*2^0 rm.x: tie, odd lsb -> up in RN",0
 wy_19_71:	dc.b	"fadd src=2^-64 dst=m*2^0 rp.x: tie, odd lsb -> up in RN",0
-wy_19_72:	dc.b	"fadd src=2^-24 dst=1 rn.s: tie at half an S ulp",0
-wy_19_73:	dc.b	"fadd src=2^-24 dst=1 rz.s: tie at half an S ulp",0
-wy_19_74:	dc.b	"fadd src=2^-24 dst=1 rm.s: tie at half an S ulp",0
-wy_19_75:	dc.b	"fadd src=2^-24 dst=1 rp.s: tie at half an S ulp",0
-wy_19_76:	dc.b	"fadd src=2^-53 dst=1 rn.d: tie at half a D ulp",0
-wy_19_77:	dc.b	"fadd src=2^-53 dst=1 rz.d: tie at half a D ulp",0
-wy_19_78:	dc.b	"fadd src=2^-53 dst=1 rm.d: tie at half a D ulp",0
-wy_19_79:	dc.b	"fadd src=2^-53 dst=1 rp.d: tie at half a D ulp",0
-wy_19_80:	dc.b	"fadd src=m*2^-65 dst=1 rn.x: below half",0
-wy_19_81:	dc.b	"fadd src=m*2^-65 dst=1 rz.x: below half",0
-wy_19_82:	dc.b	"fadd src=m*2^-65 dst=1 rm.x: below half",0
-wy_19_83:	dc.b	"fadd src=m*2^-65 dst=1 rp.x: below half",0
-wy_19_84:	dc.b	"fadd src=-1 dst=1 rn.x: x + -x: +0, but -0 in RM",0
-wy_19_85:	dc.b	"fadd src=-1 dst=1 rz.x: x + -x: +0, but -0 in RM",0
-wy_19_86:	dc.b	"fadd src=-1 dst=1 rm.x: x + -x: +0, but -0 in RM",0
-wy_19_87:	dc.b	"fadd src=-1 dst=1 rp.x: x + -x: +0, but -0 in RM",0
-wy_19_88:	dc.b	"fadd src=m*2^16383 dst=m*2^16383 rn.x: overflow",0
-wy_19_89:	dc.b	"fadd src=m*2^16383 dst=m*2^16383 rz.x: overflow",0
-wy_19_90:	dc.b	"fadd src=m*2^16383 dst=m*2^16383 rm.x: overflow",0
-wy_19_91:	dc.b	"fadd src=m*2^16383 dst=m*2^16383 rp.x: overflow",0
-wy_19_92:	dc.b	"fadd src=-m*2^16383 dst=-m*2^16383 rn.x: negative overflow",0
-wy_19_93:	dc.b	"fadd src=-m*2^16383 dst=-m*2^16383 rz.x: negative overflow",0
-wy_19_94:	dc.b	"fadd src=-m*2^16383 dst=-m*2^16383 rm.x: negative overflow",0
-wy_19_95:	dc.b	"fadd src=-m*2^16383 dst=-m*2^16383 rp.x: negative overflow",0
-wy_19_96:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rn.x",0
-wy_19_97:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rn.s",0
-wy_19_98:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rn.d",0
-wy_19_99:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rz.x",0
-wy_19_100:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rz.s",0
-wy_19_101:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rz.d",0
-wy_19_102:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rm.x",0
-wy_19_103:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rm.s",0
-wy_19_104:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rm.d",0
-wy_19_105:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rp.x",0
-wy_19_106:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rp.s",0
-wy_19_107:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rp.d",0
+wy_19_72:	dc.b	"fadd src=m*2^-64 dst=1 rn.x: distant sticky bit above X half-ulp tie -> up in RN",0
+wy_19_73:	dc.b	"fadd src=m*2^-64 dst=1 rz.x: distant sticky bit above X half-ulp tie -> up in RN",0
+wy_19_74:	dc.b	"fadd src=m*2^-64 dst=1 rm.x: distant sticky bit above X half-ulp tie -> up in RN",0
+wy_19_75:	dc.b	"fadd src=m*2^-64 dst=1 rp.x: distant sticky bit above X half-ulp tie -> up in RN",0
+wy_19_76:	dc.b	"fadd src=2^-24 dst=1 rn.s: tie at half an S ulp",0
+wy_19_77:	dc.b	"fadd src=2^-24 dst=1 rz.s: tie at half an S ulp",0
+wy_19_78:	dc.b	"fadd src=2^-24 dst=1 rm.s: tie at half an S ulp",0
+wy_19_79:	dc.b	"fadd src=2^-24 dst=1 rp.s: tie at half an S ulp",0
+wy_19_80:	dc.b	"fadd src=m*2^-24 dst=1 rn.s: single vs double rounding: > half an S ulp -> 1+2^-23 in RN",0
+wy_19_81:	dc.b	"fadd src=m*2^-24 dst=1 rz.s: single vs double rounding: > half an S ulp -> 1+2^-23 in RN",0
+wy_19_82:	dc.b	"fadd src=m*2^-24 dst=1 rm.s: single vs double rounding: > half an S ulp -> 1+2^-23 in RN",0
+wy_19_83:	dc.b	"fadd src=m*2^-24 dst=1 rp.s: single vs double rounding: > half an S ulp -> 1+2^-23 in RN",0
+wy_19_84:	dc.b	"fadd src=2^-53 dst=1 rn.d: tie at half a D ulp",0
+wy_19_85:	dc.b	"fadd src=2^-53 dst=1 rz.d: tie at half a D ulp",0
+wy_19_86:	dc.b	"fadd src=2^-53 dst=1 rm.d: tie at half a D ulp",0
+wy_19_87:	dc.b	"fadd src=2^-53 dst=1 rp.d: tie at half a D ulp",0
+wy_19_88:	dc.b	"fadd src=m*2^-65 dst=1 rn.x: below half",0
+wy_19_89:	dc.b	"fadd src=m*2^-65 dst=1 rz.x: below half",0
+wy_19_90:	dc.b	"fadd src=m*2^-65 dst=1 rm.x: below half",0
+wy_19_91:	dc.b	"fadd src=m*2^-65 dst=1 rp.x: below half",0
+wy_19_92:	dc.b	"fadd src=-1 dst=1 rn.x: x + -x: +0, but -0 in RM",0
+wy_19_93:	dc.b	"fadd src=-1 dst=1 rz.x: x + -x: +0, but -0 in RM",0
+wy_19_94:	dc.b	"fadd src=-1 dst=1 rm.x: x + -x: +0, but -0 in RM",0
+wy_19_95:	dc.b	"fadd src=-1 dst=1 rp.x: x + -x: +0, but -0 in RM",0
+wy_19_96:	dc.b	"fadd src=-2^-16382 dst=m*2^-16382 rn.x: near-Emin cancellation to exact extended subnormal (6888x)",0
+wy_19_97:	dc.b	"fadd src=-2^-16382 dst=m*2^-16382 rz.x: near-Emin cancellation to exact extended subnormal (6888x)",0
+wy_19_98:	dc.b	"fadd src=-2^-16382 dst=m*2^-16382 rm.x: near-Emin cancellation to exact extended subnormal (6888x)",0
+wy_19_99:	dc.b	"fadd src=-2^-16382 dst=m*2^-16382 rp.x: near-Emin cancellation to exact extended subnormal (6888x)",0
+wy_19_100:	dc.b	"fadd src=m*2^16383 dst=m*2^16383 rn.x: overflow",0
+wy_19_101:	dc.b	"fadd src=m*2^16383 dst=m*2^16383 rz.x: overflow",0
+wy_19_102:	dc.b	"fadd src=m*2^16383 dst=m*2^16383 rm.x: overflow",0
+wy_19_103:	dc.b	"fadd src=m*2^16383 dst=m*2^16383 rp.x: overflow",0
+wy_19_104:	dc.b	"fadd src=-m*2^16383 dst=-m*2^16383 rn.x: negative overflow",0
+wy_19_105:	dc.b	"fadd src=-m*2^16383 dst=-m*2^16383 rz.x: negative overflow",0
+wy_19_106:	dc.b	"fadd src=-m*2^16383 dst=-m*2^16383 rm.x: negative overflow",0
+wy_19_107:	dc.b	"fadd src=-m*2^16383 dst=-m*2^16383 rp.x: negative overflow",0
+wy_19_108:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rn.x",0
+wy_19_109:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rn.s",0
+wy_19_110:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rn.d",0
+wy_19_111:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rz.x",0
+wy_19_112:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rz.s",0
+wy_19_113:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rz.d",0
+wy_19_114:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rm.x",0
+wy_19_115:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rm.s",0
+wy_19_116:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rm.d",0
+wy_19_117:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rp.x",0
+wy_19_118:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rp.s",0
+wy_19_119:	dc.b	"fadd src=m*2^-2 dst=m*2^-2 rp.d",0
 gn_20:	dc.b	"arith_fsub",0
 wy_20_0:	dc.b	"fsub src=+0 dst=+0 rn.x",0
 wy_20_1:	dc.b	"fsub src=-0 dst=+0 rn.x",0
@@ -21367,26 +23349,34 @@ wy_20_64:	dc.b	"fsub src=2^-65 dst=1 rn.x: 1-2^-65: tie on a mantissa of all one
 wy_20_65:	dc.b	"fsub src=2^-65 dst=1 rz.x: 1-2^-65: tie on a mantissa of all ones",0
 wy_20_66:	dc.b	"fsub src=2^-65 dst=1 rm.x: 1-2^-65: tie on a mantissa of all ones",0
 wy_20_67:	dc.b	"fsub src=2^-65 dst=1 rp.x: 1-2^-65: tie on a mantissa of all ones",0
-wy_20_68:	dc.b	"fsub src=1 dst=1 rn.x: x - x: +0, but -0 in RM",0
-wy_20_69:	dc.b	"fsub src=1 dst=1 rz.x: x - x: +0, but -0 in RM",0
-wy_20_70:	dc.b	"fsub src=1 dst=1 rm.x: x - x: +0, but -0 in RM",0
-wy_20_71:	dc.b	"fsub src=1 dst=1 rp.x: x - x: +0, but -0 in RM",0
-wy_20_72:	dc.b	"fsub src=-m*2^16383 dst=m*2^16383 rn.x: overflow",0
-wy_20_73:	dc.b	"fsub src=-m*2^16383 dst=m*2^16383 rz.x: overflow",0
-wy_20_74:	dc.b	"fsub src=-m*2^16383 dst=m*2^16383 rm.x: overflow",0
-wy_20_75:	dc.b	"fsub src=-m*2^16383 dst=m*2^16383 rp.x: overflow",0
-wy_20_76:	dc.b	"fsub src=m*2^-1 dst=1 rn.x",0
-wy_20_77:	dc.b	"fsub src=m*2^-1 dst=1 rn.s",0
-wy_20_78:	dc.b	"fsub src=m*2^-1 dst=1 rn.d",0
-wy_20_79:	dc.b	"fsub src=m*2^-1 dst=1 rz.x",0
-wy_20_80:	dc.b	"fsub src=m*2^-1 dst=1 rz.s",0
-wy_20_81:	dc.b	"fsub src=m*2^-1 dst=1 rz.d",0
-wy_20_82:	dc.b	"fsub src=m*2^-1 dst=1 rm.x",0
-wy_20_83:	dc.b	"fsub src=m*2^-1 dst=1 rm.s",0
-wy_20_84:	dc.b	"fsub src=m*2^-1 dst=1 rm.d",0
-wy_20_85:	dc.b	"fsub src=m*2^-1 dst=1 rp.x",0
-wy_20_86:	dc.b	"fsub src=m*2^-1 dst=1 rp.s",0
-wy_20_87:	dc.b	"fsub src=m*2^-1 dst=1 rp.d",0
+wy_20_68:	dc.b	"fsub src=m*2^-65 dst=1 rn.x: distant sticky bit below 1-2^-65 tie -> down in RN",0
+wy_20_69:	dc.b	"fsub src=m*2^-65 dst=1 rz.x: distant sticky bit below 1-2^-65 tie -> down in RN",0
+wy_20_70:	dc.b	"fsub src=m*2^-65 dst=1 rm.x: distant sticky bit below 1-2^-65 tie -> down in RN",0
+wy_20_71:	dc.b	"fsub src=m*2^-65 dst=1 rp.x: distant sticky bit below 1-2^-65 tie -> down in RN",0
+wy_20_72:	dc.b	"fsub src=1 dst=1 rn.x: x - x: +0, but -0 in RM",0
+wy_20_73:	dc.b	"fsub src=1 dst=1 rz.x: x - x: +0, but -0 in RM",0
+wy_20_74:	dc.b	"fsub src=1 dst=1 rm.x: x - x: +0, but -0 in RM",0
+wy_20_75:	dc.b	"fsub src=1 dst=1 rp.x: x - x: +0, but -0 in RM",0
+wy_20_76:	dc.b	"fsub src=2^-16382 dst=m*2^-16382 rn.x: near-Emin cancellation to exact extended subnormal (6888x)",0
+wy_20_77:	dc.b	"fsub src=2^-16382 dst=m*2^-16382 rz.x: near-Emin cancellation to exact extended subnormal (6888x)",0
+wy_20_78:	dc.b	"fsub src=2^-16382 dst=m*2^-16382 rm.x: near-Emin cancellation to exact extended subnormal (6888x)",0
+wy_20_79:	dc.b	"fsub src=2^-16382 dst=m*2^-16382 rp.x: near-Emin cancellation to exact extended subnormal (6888x)",0
+wy_20_80:	dc.b	"fsub src=-m*2^16383 dst=m*2^16383 rn.x: overflow",0
+wy_20_81:	dc.b	"fsub src=-m*2^16383 dst=m*2^16383 rz.x: overflow",0
+wy_20_82:	dc.b	"fsub src=-m*2^16383 dst=m*2^16383 rm.x: overflow",0
+wy_20_83:	dc.b	"fsub src=-m*2^16383 dst=m*2^16383 rp.x: overflow",0
+wy_20_84:	dc.b	"fsub src=m*2^-1 dst=1 rn.x",0
+wy_20_85:	dc.b	"fsub src=m*2^-1 dst=1 rn.s",0
+wy_20_86:	dc.b	"fsub src=m*2^-1 dst=1 rn.d",0
+wy_20_87:	dc.b	"fsub src=m*2^-1 dst=1 rz.x",0
+wy_20_88:	dc.b	"fsub src=m*2^-1 dst=1 rz.s",0
+wy_20_89:	dc.b	"fsub src=m*2^-1 dst=1 rz.d",0
+wy_20_90:	dc.b	"fsub src=m*2^-1 dst=1 rm.x",0
+wy_20_91:	dc.b	"fsub src=m*2^-1 dst=1 rm.s",0
+wy_20_92:	dc.b	"fsub src=m*2^-1 dst=1 rm.d",0
+wy_20_93:	dc.b	"fsub src=m*2^-1 dst=1 rp.x",0
+wy_20_94:	dc.b	"fsub src=m*2^-1 dst=1 rp.s",0
+wy_20_95:	dc.b	"fsub src=m*2^-1 dst=1 rp.d",0
 gn_21:	dc.b	"arith_fmul",0
 wy_21_0:	dc.b	"fmul src=+0 dst=+0 rn.x",0
 wy_21_1:	dc.b	"fmul src=-0 dst=+0 rn.x",0
@@ -21656,6 +23646,60 @@ wy_23_41:	dc.b	"fsqrt src=2^-1 dst=7 rp.s: correctly rounded square root",0
 wy_23_42:	dc.b	"fsqrt src=2 dst=7 rp.d: correctly rounded square root",0
 wy_23_43:	dc.b	"fsqrt src=3 dst=7 rp.d: correctly rounded square root",0
 wy_23_44:	dc.b	"fsqrt src=2^-1 dst=7 rp.d: correctly rounded square root",0
+wy_23_45:	dc.b	"fsqrt src=m*2^1 dst=7 rn.x: 64-bit square neighbour t=b504f334 be=4000 d=-1",0
+wy_23_46:	dc.b	"fsqrt src=m*2^1 dst=7 rz.x: 64-bit square neighbour t=b504f334 be=4000 d=-1",0
+wy_23_47:	dc.b	"fsqrt src=m*2^1 dst=7 rm.x: 64-bit square neighbour t=b504f334 be=4000 d=-1",0
+wy_23_48:	dc.b	"fsqrt src=m*2^1 dst=7 rp.x: 64-bit square neighbour t=b504f334 be=4000 d=-1",0
+wy_23_49:	dc.b	"fsqrt src=m*2^1 dst=7 rn.x: 64-bit square neighbour t=b504f334 be=4000 d=+0",0
+wy_23_50:	dc.b	"fsqrt src=m*2^1 dst=7 rn.x: 64-bit square neighbour t=b504f334 be=4000 d=+1",0
+wy_23_51:	dc.b	"fsqrt src=m*2^1 dst=7 rz.x: 64-bit square neighbour t=b504f334 be=4000 d=+1",0
+wy_23_52:	dc.b	"fsqrt src=m*2^1 dst=7 rm.x: 64-bit square neighbour t=b504f334 be=4000 d=+1",0
+wy_23_53:	dc.b	"fsqrt src=m*2^1 dst=7 rp.x: 64-bit square neighbour t=b504f334 be=4000 d=+1",0
+wy_23_54:	dc.b	"fsqrt src=m*2^0 dst=7 rn.x: 64-bit square neighbour t=b504f334 be=3fff d=-1",0
+wy_23_55:	dc.b	"fsqrt src=m*2^0 dst=7 rz.x: 64-bit square neighbour t=b504f334 be=3fff d=-1",0
+wy_23_56:	dc.b	"fsqrt src=m*2^0 dst=7 rm.x: 64-bit square neighbour t=b504f334 be=3fff d=-1",0
+wy_23_57:	dc.b	"fsqrt src=m*2^0 dst=7 rp.x: 64-bit square neighbour t=b504f334 be=3fff d=-1",0
+wy_23_58:	dc.b	"fsqrt src=m*2^0 dst=7 rn.x: 64-bit square neighbour t=b504f334 be=3fff d=+0",0
+wy_23_59:	dc.b	"fsqrt src=m*2^0 dst=7 rn.x: 64-bit square neighbour t=b504f334 be=3fff d=+1",0
+wy_23_60:	dc.b	"fsqrt src=m*2^0 dst=7 rz.x: 64-bit square neighbour t=b504f334 be=3fff d=+1",0
+wy_23_61:	dc.b	"fsqrt src=m*2^0 dst=7 rm.x: 64-bit square neighbour t=b504f334 be=3fff d=+1",0
+wy_23_62:	dc.b	"fsqrt src=m*2^0 dst=7 rp.x: 64-bit square neighbour t=b504f334 be=3fff d=+1",0
+wy_23_63:	dc.b	"fsqrt src=m*2^1 dst=7 rn.x: 64-bit square neighbour t=deadbeef be=4000 d=-1",0
+wy_23_64:	dc.b	"fsqrt src=m*2^1 dst=7 rz.x: 64-bit square neighbour t=deadbeef be=4000 d=-1",0
+wy_23_65:	dc.b	"fsqrt src=m*2^1 dst=7 rm.x: 64-bit square neighbour t=deadbeef be=4000 d=-1",0
+wy_23_66:	dc.b	"fsqrt src=m*2^1 dst=7 rp.x: 64-bit square neighbour t=deadbeef be=4000 d=-1",0
+wy_23_67:	dc.b	"fsqrt src=m*2^1 dst=7 rn.x: 64-bit square neighbour t=deadbeef be=4000 d=+0",0
+wy_23_68:	dc.b	"fsqrt src=m*2^1 dst=7 rn.x: 64-bit square neighbour t=deadbeef be=4000 d=+1",0
+wy_23_69:	dc.b	"fsqrt src=m*2^1 dst=7 rz.x: 64-bit square neighbour t=deadbeef be=4000 d=+1",0
+wy_23_70:	dc.b	"fsqrt src=m*2^1 dst=7 rm.x: 64-bit square neighbour t=deadbeef be=4000 d=+1",0
+wy_23_71:	dc.b	"fsqrt src=m*2^1 dst=7 rp.x: 64-bit square neighbour t=deadbeef be=4000 d=+1",0
+wy_23_72:	dc.b	"fsqrt src=m*2^0 dst=7 rn.x: 64-bit square neighbour t=deadbeef be=3fff d=-1",0
+wy_23_73:	dc.b	"fsqrt src=m*2^0 dst=7 rz.x: 64-bit square neighbour t=deadbeef be=3fff d=-1",0
+wy_23_74:	dc.b	"fsqrt src=m*2^0 dst=7 rm.x: 64-bit square neighbour t=deadbeef be=3fff d=-1",0
+wy_23_75:	dc.b	"fsqrt src=m*2^0 dst=7 rp.x: 64-bit square neighbour t=deadbeef be=3fff d=-1",0
+wy_23_76:	dc.b	"fsqrt src=m*2^0 dst=7 rn.x: 64-bit square neighbour t=deadbeef be=3fff d=+0",0
+wy_23_77:	dc.b	"fsqrt src=m*2^0 dst=7 rn.x: 64-bit square neighbour t=deadbeef be=3fff d=+1",0
+wy_23_78:	dc.b	"fsqrt src=m*2^0 dst=7 rz.x: 64-bit square neighbour t=deadbeef be=3fff d=+1",0
+wy_23_79:	dc.b	"fsqrt src=m*2^0 dst=7 rm.x: 64-bit square neighbour t=deadbeef be=3fff d=+1",0
+wy_23_80:	dc.b	"fsqrt src=m*2^0 dst=7 rp.x: 64-bit square neighbour t=deadbeef be=3fff d=+1",0
+wy_23_81:	dc.b	"fsqrt src=m*2^1 dst=7 rn.x: 64-bit square neighbour t=ffffffff be=4000 d=-1",0
+wy_23_82:	dc.b	"fsqrt src=m*2^1 dst=7 rz.x: 64-bit square neighbour t=ffffffff be=4000 d=-1",0
+wy_23_83:	dc.b	"fsqrt src=m*2^1 dst=7 rm.x: 64-bit square neighbour t=ffffffff be=4000 d=-1",0
+wy_23_84:	dc.b	"fsqrt src=m*2^1 dst=7 rp.x: 64-bit square neighbour t=ffffffff be=4000 d=-1",0
+wy_23_85:	dc.b	"fsqrt src=m*2^1 dst=7 rn.x: 64-bit square neighbour t=ffffffff be=4000 d=+0",0
+wy_23_86:	dc.b	"fsqrt src=m*2^1 dst=7 rn.x: 64-bit square neighbour t=ffffffff be=4000 d=+1",0
+wy_23_87:	dc.b	"fsqrt src=m*2^1 dst=7 rz.x: 64-bit square neighbour t=ffffffff be=4000 d=+1",0
+wy_23_88:	dc.b	"fsqrt src=m*2^1 dst=7 rm.x: 64-bit square neighbour t=ffffffff be=4000 d=+1",0
+wy_23_89:	dc.b	"fsqrt src=m*2^1 dst=7 rp.x: 64-bit square neighbour t=ffffffff be=4000 d=+1",0
+wy_23_90:	dc.b	"fsqrt src=m*2^0 dst=7 rn.x: 64-bit square neighbour t=ffffffff be=3fff d=-1",0
+wy_23_91:	dc.b	"fsqrt src=m*2^0 dst=7 rz.x: 64-bit square neighbour t=ffffffff be=3fff d=-1",0
+wy_23_92:	dc.b	"fsqrt src=m*2^0 dst=7 rm.x: 64-bit square neighbour t=ffffffff be=3fff d=-1",0
+wy_23_93:	dc.b	"fsqrt src=m*2^0 dst=7 rp.x: 64-bit square neighbour t=ffffffff be=3fff d=-1",0
+wy_23_94:	dc.b	"fsqrt src=m*2^0 dst=7 rn.x: 64-bit square neighbour t=ffffffff be=3fff d=+0",0
+wy_23_95:	dc.b	"fsqrt src=m*2^0 dst=7 rn.x: 64-bit square neighbour t=ffffffff be=3fff d=+1",0
+wy_23_96:	dc.b	"fsqrt src=m*2^0 dst=7 rz.x: 64-bit square neighbour t=ffffffff be=3fff d=+1",0
+wy_23_97:	dc.b	"fsqrt src=m*2^0 dst=7 rm.x: 64-bit square neighbour t=ffffffff be=3fff d=+1",0
+wy_23_98:	dc.b	"fsqrt src=m*2^0 dst=7 rp.x: 64-bit square neighbour t=ffffffff be=3fff d=+1",0
 gn_24:	dc.b	"arith_fmove",0
 wy_24_0:	dc.b	"fmove src=+0 dst=7 rn.x",0
 wy_24_1:	dc.b	"fmove src=-0 dst=7 rn.x",0
@@ -21788,22 +23832,54 @@ wy_27_40:	dc.b	"fint src=-2^-1 dst=7 rn.x",0
 wy_27_41:	dc.b	"fint src=-2^-1 dst=7 rz.x",0
 wy_27_42:	dc.b	"fint src=-2^-1 dst=7 rm.x",0
 wy_27_43:	dc.b	"fint src=-2^-1 dst=7 rp.x",0
-wy_27_44:	dc.b	"fint src=m*2^1 dst=7 rn.x",0
-wy_27_45:	dc.b	"fint src=m*2^1 dst=7 rz.x",0
-wy_27_46:	dc.b	"fint src=m*2^1 dst=7 rm.x",0
-wy_27_47:	dc.b	"fint src=m*2^1 dst=7 rp.x",0
-wy_27_48:	dc.b	"fint src=-m*2^1 dst=7 rn.x",0
-wy_27_49:	dc.b	"fint src=-m*2^1 dst=7 rz.x",0
-wy_27_50:	dc.b	"fint src=-m*2^1 dst=7 rm.x",0
-wy_27_51:	dc.b	"fint src=-m*2^1 dst=7 rp.x",0
-wy_27_52:	dc.b	"fint src=2^70 dst=7 rn.x",0
-wy_27_53:	dc.b	"fint src=2^70 dst=7 rz.x",0
-wy_27_54:	dc.b	"fint src=2^70 dst=7 rm.x",0
-wy_27_55:	dc.b	"fint src=2^70 dst=7 rp.x",0
-wy_27_56:	dc.b	"fint src=3/4 dst=7 rn.x",0
-wy_27_57:	dc.b	"fint src=3/4 dst=7 rz.x",0
-wy_27_58:	dc.b	"fint src=3/4 dst=7 rm.x",0
-wy_27_59:	dc.b	"fint src=3/4 dst=7 rp.x",0
+wy_27_44:	dc.b	"fint src=3/4 dst=7 rn.x",0
+wy_27_45:	dc.b	"fint src=3/4 dst=7 rz.x",0
+wy_27_46:	dc.b	"fint src=3/4 dst=7 rm.x",0
+wy_27_47:	dc.b	"fint src=3/4 dst=7 rp.x",0
+wy_27_48:	dc.b	"fint src=m*2^62 dst=7 rn.x",0
+wy_27_49:	dc.b	"fint src=m*2^62 dst=7 rz.x",0
+wy_27_50:	dc.b	"fint src=m*2^62 dst=7 rm.x",0
+wy_27_51:	dc.b	"fint src=m*2^62 dst=7 rp.x",0
+wy_27_52:	dc.b	"fint src=m*2^62 dst=7 rn.x",0
+wy_27_53:	dc.b	"fint src=m*2^62 dst=7 rz.x",0
+wy_27_54:	dc.b	"fint src=m*2^62 dst=7 rm.x",0
+wy_27_55:	dc.b	"fint src=m*2^62 dst=7 rp.x",0
+wy_27_56:	dc.b	"fint src=m*2^62 dst=7 rn.x",0
+wy_27_57:	dc.b	"fint src=m*2^62 dst=7 rz.x",0
+wy_27_58:	dc.b	"fint src=m*2^62 dst=7 rm.x",0
+wy_27_59:	dc.b	"fint src=m*2^62 dst=7 rp.x",0
+wy_27_60:	dc.b	"fint src=-m*2^62 dst=7 rn.x",0
+wy_27_61:	dc.b	"fint src=-m*2^62 dst=7 rz.x",0
+wy_27_62:	dc.b	"fint src=-m*2^62 dst=7 rm.x",0
+wy_27_63:	dc.b	"fint src=-m*2^62 dst=7 rp.x",0
+wy_27_64:	dc.b	"fint src=m*2^62 dst=7 rn.x",0
+wy_27_65:	dc.b	"fint src=m*2^62 dst=7 rz.x",0
+wy_27_66:	dc.b	"fint src=m*2^62 dst=7 rm.x",0
+wy_27_67:	dc.b	"fint src=m*2^62 dst=7 rp.x",0
+wy_27_68:	dc.b	"fint src=m*2^62 dst=7 rn.x",0
+wy_27_69:	dc.b	"fint src=m*2^62 dst=7 rz.x",0
+wy_27_70:	dc.b	"fint src=m*2^62 dst=7 rm.x",0
+wy_27_71:	dc.b	"fint src=m*2^62 dst=7 rp.x",0
+wy_27_72:	dc.b	"fint src=m*2^63 dst=7 rn.x",0
+wy_27_73:	dc.b	"fint src=m*2^63 dst=7 rz.x",0
+wy_27_74:	dc.b	"fint src=m*2^63 dst=7 rm.x",0
+wy_27_75:	dc.b	"fint src=m*2^63 dst=7 rp.x",0
+wy_27_76:	dc.b	"fint src=m*2^63 dst=7 rn.x",0
+wy_27_77:	dc.b	"fint src=m*2^63 dst=7 rz.x",0
+wy_27_78:	dc.b	"fint src=m*2^63 dst=7 rm.x",0
+wy_27_79:	dc.b	"fint src=m*2^63 dst=7 rp.x",0
+wy_27_80:	dc.b	"fint src=2^70 dst=7 rn.x",0
+wy_27_81:	dc.b	"fint src=2^70 dst=7 rz.x",0
+wy_27_82:	dc.b	"fint src=2^70 dst=7 rm.x",0
+wy_27_83:	dc.b	"fint src=2^70 dst=7 rp.x",0
+wy_27_84:	dc.b	"fint src=m*2^1 dst=7 rn.x",0
+wy_27_85:	dc.b	"fint src=m*2^1 dst=7 rz.x",0
+wy_27_86:	dc.b	"fint src=m*2^1 dst=7 rm.x",0
+wy_27_87:	dc.b	"fint src=m*2^1 dst=7 rp.x",0
+wy_27_88:	dc.b	"fint src=-m*2^1 dst=7 rn.x",0
+wy_27_89:	dc.b	"fint src=-m*2^1 dst=7 rz.x",0
+wy_27_90:	dc.b	"fint src=-m*2^1 dst=7 rm.x",0
+wy_27_91:	dc.b	"fint src=-m*2^1 dst=7 rp.x",0
 gn_28:	dc.b	"arith_fintrz",0
 wy_28_0:	dc.b	"fintrz src=+0 dst=7 rn.x",0
 wy_28_1:	dc.b	"fintrz src=+0 dst=7 rp.x",0
@@ -21827,14 +23903,30 @@ wy_28_18:	dc.b	"fintrz src=2^-1 dst=7 rn.x",0
 wy_28_19:	dc.b	"fintrz src=2^-1 dst=7 rp.x",0
 wy_28_20:	dc.b	"fintrz src=-2^-1 dst=7 rn.x",0
 wy_28_21:	dc.b	"fintrz src=-2^-1 dst=7 rp.x",0
-wy_28_22:	dc.b	"fintrz src=m*2^1 dst=7 rn.x",0
-wy_28_23:	dc.b	"fintrz src=m*2^1 dst=7 rp.x",0
-wy_28_24:	dc.b	"fintrz src=-m*2^1 dst=7 rn.x",0
-wy_28_25:	dc.b	"fintrz src=-m*2^1 dst=7 rp.x",0
-wy_28_26:	dc.b	"fintrz src=2^70 dst=7 rn.x",0
-wy_28_27:	dc.b	"fintrz src=2^70 dst=7 rp.x",0
-wy_28_28:	dc.b	"fintrz src=3/4 dst=7 rn.x",0
-wy_28_29:	dc.b	"fintrz src=3/4 dst=7 rp.x",0
+wy_28_22:	dc.b	"fintrz src=3/4 dst=7 rn.x",0
+wy_28_23:	dc.b	"fintrz src=3/4 dst=7 rp.x",0
+wy_28_24:	dc.b	"fintrz src=m*2^62 dst=7 rn.x",0
+wy_28_25:	dc.b	"fintrz src=m*2^62 dst=7 rp.x",0
+wy_28_26:	dc.b	"fintrz src=m*2^62 dst=7 rn.x",0
+wy_28_27:	dc.b	"fintrz src=m*2^62 dst=7 rp.x",0
+wy_28_28:	dc.b	"fintrz src=m*2^62 dst=7 rn.x",0
+wy_28_29:	dc.b	"fintrz src=m*2^62 dst=7 rp.x",0
+wy_28_30:	dc.b	"fintrz src=-m*2^62 dst=7 rn.x",0
+wy_28_31:	dc.b	"fintrz src=-m*2^62 dst=7 rp.x",0
+wy_28_32:	dc.b	"fintrz src=m*2^62 dst=7 rn.x",0
+wy_28_33:	dc.b	"fintrz src=m*2^62 dst=7 rp.x",0
+wy_28_34:	dc.b	"fintrz src=m*2^62 dst=7 rn.x",0
+wy_28_35:	dc.b	"fintrz src=m*2^62 dst=7 rp.x",0
+wy_28_36:	dc.b	"fintrz src=m*2^63 dst=7 rn.x",0
+wy_28_37:	dc.b	"fintrz src=m*2^63 dst=7 rp.x",0
+wy_28_38:	dc.b	"fintrz src=m*2^63 dst=7 rn.x",0
+wy_28_39:	dc.b	"fintrz src=m*2^63 dst=7 rp.x",0
+wy_28_40:	dc.b	"fintrz src=2^70 dst=7 rn.x",0
+wy_28_41:	dc.b	"fintrz src=2^70 dst=7 rp.x",0
+wy_28_42:	dc.b	"fintrz src=m*2^1 dst=7 rn.x",0
+wy_28_43:	dc.b	"fintrz src=m*2^1 dst=7 rp.x",0
+wy_28_44:	dc.b	"fintrz src=-m*2^1 dst=7 rn.x",0
+wy_28_45:	dc.b	"fintrz src=-m*2^1 dst=7 rp.x",0
 gn_29:	dc.b	"arith_fgetexp",0
 wy_29_0:	dc.b	"fgetexp src=+0 dst=7 rn.x",0
 wy_29_1:	dc.b	"fgetexp src=-0 dst=7 rn.x",0
@@ -22005,7 +24097,7 @@ wy_32_69:	dc.b	"fmod src=2 dst=4 rn.x: quotient byte = sign + low 7 bits of the 
 wy_32_70:	dc.b	"fmod src=2 dst=-4 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_32_71:	dc.b	"fmod src=3/2 dst=11/2 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_32_72:	dc.b	"fmod src=3 dst=2^70 rn.x: quotient byte = sign + low 7 bits of the quotient",0
-wy_32_73:	dc.b	"fmod src=7 dst=2^70 rn.x: quotient byte = sign + low 7 bits of the quotient",0
+wy_32_73:	dc.b	"fmod src=7 dst=m*2^70 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_32_74:	dc.b	"fmod src=3 dst=1 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_32_75:	dc.b	"fmod src=3 dst=2 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_32_76:	dc.b	"fmod src=1 dst=3/2 rn.x: quotient byte = sign + low 7 bits of the quotient",0
@@ -22084,7 +24176,7 @@ wy_33_69:	dc.b	"frem src=2 dst=4 rn.x: quotient byte = sign + low 7 bits of the 
 wy_33_70:	dc.b	"frem src=2 dst=-4 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_33_71:	dc.b	"frem src=3/2 dst=11/2 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_33_72:	dc.b	"frem src=3 dst=2^70 rn.x: quotient byte = sign + low 7 bits of the quotient",0
-wy_33_73:	dc.b	"frem src=7 dst=2^70 rn.x: quotient byte = sign + low 7 bits of the quotient",0
+wy_33_73:	dc.b	"frem src=7 dst=m*2^70 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_33_74:	dc.b	"frem src=3 dst=1 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_33_75:	dc.b	"frem src=3 dst=2 rn.x: quotient byte = sign + low 7 bits of the quotient",0
 wy_33_76:	dc.b	"frem src=1 dst=3/2 rn.x: quotient byte = sign + low 7 bits of the quotient",0
@@ -22543,6 +24635,8 @@ wy_56_24:	dc.b	"fmovecr_00 src=- dst=7 rm.x: pi rounded in the FPCR mode",0
 wy_56_25:	dc.b	"fmovecr_00 src=- dst=7 rp.x: pi rounded in the FPCR mode",0
 wy_56_26:	dc.b	"fmovecr_00 src=- dst=7 rn.s: pi rounded to the FPCR precision",0
 wy_56_27:	dc.b	"fmovecr_00 src=- dst=7 rn.d: pi rounded to the FPCR precision",0
+wy_56_28:	dc.b	"fmovecr_3f src=- dst=7 rz.x: 10^4096 rounded in the FPCR mode",0
+wy_56_29:	dc.b	"fmovecr_3f src=- dst=7 rm.x: 10^4096 rounded in the FPCR mode",0
 opn_0:	dc.b	"fadd",0
 opn_1:	dc.b	"fsub",0
 opn_2:	dc.b	"fmul",0

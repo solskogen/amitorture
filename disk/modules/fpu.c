@@ -8,6 +8,7 @@
  * See docs/cases/fpu.md for every case id.
  */
 #include "mod.h"
+#include "cia_hw.h"
 
 AMT_MODULE(fpu, 9, AMT_PH_BARE, AMT_MF_NEEDS_FPU, 0, 0);
 
@@ -29,6 +30,7 @@ extern const struct fgroup fpu_groups[];
 extern const ULONG fpu_n_groups;
 extern const char *const fpu_opnames[];
 extern const UWORD fpu_pred_truth[32];
+extern const UWORD fpu_pred_truth_88x[32];
 
 /* ---- fpu_asm.s ---- */
 void fpu_exec(const struct fvec *v, struct fout *o);
@@ -41,6 +43,10 @@ void fpu_reset(void);
 void fpu_frestore_null_test(ULONG *out);
 void fpu_frames(ULONG *out);
 void fpu_frestore_bad(void);
+extern ULONG fpu_bad_frame[];
+void fpu_bad_v14(void);
+extern amt_vec_fn fpu_bad_oldv14;
+extern volatile ULONG fpu_bad_a0;
 void fpu_fmovem_static(const ULONG *src, ULONG *dst);
 ULONG fpu_fmovem_predec(const ULONG *src, ULONG *dst_end);
 void fpu_dyn_run(void);
@@ -59,15 +65,57 @@ extern volatile ULONG fpu_trap_idx;
 extern const struct xent fpu_exc_tab[];
 extern const ULONG fpu_n_exc;
 extern volatile ULONG fpu_exc_idx;
+void fpu_live_fadd(const ULONG *src, const ULONG *dst, ULONG *out, ULONG do_fscc);
+void fpu_live_fcmp(const ULONG *src, const ULONG *dst, ULONG *out, ULONG do_fscc);
+void fpu_live_ftst(const ULONG *src, ULONG *out, ULONG do_fscc);
+void fpu_live_fadd_sig(const ULONG *src, const ULONG *dst, ULONG *out);
+ULONG fpu_fbcc_long_run(ULONG idx, ULONG fpsr_in, ULONG *fpsr_out, ULONG *ccr_out);
+ULONG fpu_fbcc_long_loop(void);
+LONG fpu_ea_order_a(const void *addr);
+void fpu_ea_order_b(const void *addr);
+void fpu_ea_order_v50(void);
+extern volatile UBYTE fpu_ea_order_icr;
+extern volatile ULONG fpu_ea_order_cnt;
+void fpu_060_trap_v(void);
+extern amt_vec_fn fpu_060_oldvec;
+extern volatile ULONG fpu_060_trap_a0;
+void fpu_060_mid55(void);
+void fpu_060_unimp11(void);
+void fpu_060_pre50(void);
+extern const ULONG fpu_d_denx[], fpu_d_none[];
+void fpu_guard_v49(void);
+extern volatile ULONG fpu_guard_inex_cnt;
+void fpu_guard_call(ULONG fpcr_val, void (*fn)(void), ULONG *out);
+void fpu_guard_call_bra(ULONG d0_fpcr, void (*fn)(void), ULONG *out);
+void fpu_guard_call_null(ULONG *out);
+void fpu_guard_calc(void);
+extern void (*const fpu_guard_copies[5])(void);
+void fpu_guard_bra_target(void);
+void fpu_guard_bra_jump(void);
+void fpu_guard_bra_src(void);
+void fpu_guard_loop(void);
+void fpu_guard_inline(ULONG *out);
+void fpu_ea_modes_run(ULONG *out);
+void fpu_ea_illegal_imm(void);
+extern UBYTE fpu_ea_illegal_imm_insn[];
+ULONG fpu_fnop_fpiar_quiet(void);
+void fpu_fnop_fpiar_pend(void);
+extern UBYTE fpu_fnop_fpiar_div[], fpu_fnop_fpiar_fnop[];
+ULONG fpu_fbcc_fpiar_quiet(void);
+extern UBYTE fpu_fbcc_fpiar_qinsn[];
+void fpu_fbcc_fpiar_pend(void);
+extern UBYTE fpu_fbcc_fpiar_pdiv[], fpu_fbcc_fpiar_pinsn[];
 
 #define FM_881 1
 #define FM_882 2
 #define FM_040 4
 #define FM_060 8
 #define FM_6888X 3
+#define EXC_MEM_EA    0x4000
 #define EXC_MID_6888X 0x8000
 
 static UWORD fm;                 /* this FPU's mask bit */
+static ULONG idle_ver;           /* idle FSAVE version byte (for case_frestore_bad) */
 
 /* ------------------------------------------------------------ formatting */
 static char *hx(char *p, ULONG v, int digits)
@@ -354,13 +402,13 @@ static const char *const pred_names[32] = {
 };
 static int hot_fam;
 
-/* condition codes an operation can produce: N with at most one of Z, I, NAN
- * (i = N<<3 | Z<<2 | I<<1 | NAN). Other combinations can only be written
- * with FMOVE to FPSR; the predicates are not specified for them. */
-static int cc_valid(ULONG i)
+/* Nonzero lower-24 FPSR bits (quotient $AB, EXC $12 = OVFL|INEX2, AEXC $70)
+ * that conditional instructions must preserve (only BSUN/IOP may be ORed in). */
+#define PRED_FPSR_LOW 0x00ab1270UL
+
+static const UWORD *pred_truth_tab(void)
 {
-    ULONG c = i & 7;
-    return c == 0 || c == 1 || c == 2 || c == 4;
+    return (fm & FM_6888X) ? fpu_pred_truth_88x : fpu_pred_truth;
 }
 
 static ULONG pred_sweep(ULONG iter)
@@ -369,10 +417,7 @@ static ULONG pred_sweep(ULONG iter)
     (void)iter;
     for (p = 0; p < 32; p++)
         for (i = 0; i < 16; i++) {
-            ULONG r;
-            if (!cc_valid(i))
-                continue;
-            r = fpu_pred(hot_fam * 32 + p, i << 24);
+            ULONG r = fpu_pred(hot_fam * 32 + p, (i << 24) | PRED_FPSR_LOW);
             h = ((h << 3) | (h >> 29)) ^ r ^ fpu_pred_fpsr;
         }
     return h;
@@ -381,9 +426,8 @@ static ULONG pred_sweep(ULONG iter)
 /* pred_ccr: FScc and FBcc must not change the integer CCR (PRM: condition
  * codes not affected). The stubs (families 4 FScc, 5 FBcc) set CCR $15,
  * then $0A, before the instruction and read it right after (FBcc on the
- * taken and on the untaken path): $150a when kept. A JIT that keeps the
- * 68k CCR in the host flags can lose it there, so the sweep also runs in
- * the hot loop and every iteration is checked. */
+ * taken and on the untaken path): $150a when kept. Runs across all 16
+ * explicit FPSR CC nibbles, once directly and then in the hot loop. */
 #define PRED_CCR_KEPT 0x150aUL
 static int ccr_fams[2], ccr_nfams;
 static ULONG ccr_bad, ccr_bfam, ccr_bp, ccr_bi, ccr_got;
@@ -396,10 +440,7 @@ static ULONG pred_ccr_sweep(ULONG iter)
     for (f = 0; f < ccr_nfams; f++)
         for (p = 0; p < 32; p++)
             for (i = 0; i < 16; i++) {
-                ULONG r;
-                if (!cc_valid(i))
-                    continue;
-                r = fpu_pred((ULONG)ccr_fams[f] * 32 + p, i << 24) & 0xffff;
+                ULONG r = fpu_pred((ULONG)ccr_fams[f] * 32 + p, (i << 24) | PRED_FPSR_LOW) & 0xffff;
                 if (r != PRED_CCR_KEPT) {
                     if (!ccr_bad) {
                         ccr_bfam = (ULONG)ccr_fams[f]; ccr_bp = p; ccr_bi = i; ccr_got = r; ccr_iter = (long)iter;
@@ -433,7 +474,7 @@ static void case_pred_ccr(int fscc)
         json_str("insn", ccr_bfam == 4 ? "fscc d2" : "fbcc.w");
         json_str("predicate", pred_names[ccr_bp]);
         json_int("pred", (long)ccr_bp);
-        json_hex("fpsr", ccr_bi << 24);
+        json_hex("fpsr", (ccr_bi << 24) | PRED_FPSR_LOW);
         json_str("ccr_before", "15 then 0a");
         json_obj_end();
         json_obj("expect");
@@ -467,19 +508,18 @@ static void case_pred_ccr(int fscc)
 
 static void run_pred(int fam)
 {
+    const UWORD *truth = pred_truth_tab();
     ULONG p, i, nbad = 0, first = 0, badh = 0;
     ULONG bp = 0, bi = 0, bres = 0, bfpsr = 0, eres = 0, efpsr = 0;
     long r;
     for (p = 0; p < 32; p++)
         for (i = 0; i < 16; i++) {
-            ULONG in = i << 24, res, ef, er;
-            if (!cc_valid(i))
-                continue;
+            ULONG in = (i << 24) | PRED_FPSR_LOW, res, ef, er;
             res = fpu_pred(fam * 32 + p, in);
-            er = (fpu_pred_truth[p] >> i) & 1;
+            er = (truth[p] >> i) & 1;
             ef = in;
             if ((p & 0x10) && (i & 1))
-                ef |= 0x8080;            /* BSUN + accrued IOP */
+                ef |= 0x8080UL;          /* BSUN + accrued IOP */
             if (res != er || fpu_pred_fpsr != ef) {
                 if (!nbad) {
                     bp = p; bi = i; bres = res; bfpsr = fpu_pred_fpsr; eres = er; efpsr = ef;
@@ -498,7 +538,7 @@ static void run_pred(int fam)
         json_obj("in");
         json_str("predicate", pred_names[bp]);
         json_int("pred", (long)bp);
-        json_hex("fpsr", bi << 24);
+        json_hex("fpsr", (bi << 24) | PRED_FPSR_LOW);
         json_obj_end();
         json_obj("expect");
         json_int("taken", (long)eres);
@@ -508,10 +548,10 @@ static void run_pred(int fam)
         json_int("taken", (long)bres);
         json_hex("fpsr", bfpsr);
         json_obj_end();
-        json_str("why", "conditional predicate wrong for this FPSR condition code (N Z I NAN), or BSUN/IOP not set exactly for the IEEE-nonaware predicates ($10-$1F) with NAN set (MC68881 UM section 4, conditional test definitions; M68000PM FBcc/FScc and section 3 floating-point conditional tests)");
+        json_str("why", "conditional predicate wrong for this explicit FPSR CC nibble (0..15; Z has priority on 6888x when Z=1,NAN=1), lower-24 FPSR bits not preserved, or BSUN/IOP not set exactly for IEEE-nonaware predicates ($10-$1F) with NAN set (MC68881 UM section 4; M68000PM FBcc/FScc)");
         json_obj("ctx");
         json_int("bad", (long)nbad);
-        json_int("combos", 256);
+        json_int("combos", 512);
         json_str("taken_means", fam == 0 ? "FBcc branched" : fam == 1 ? "FScc set $FF (0 = $00; 2 = any other byte, or the upper bytes of D0 changed)" :
                  fam == 2 ? "FDBcc fell through with the counter unchanged (2 = counter wrong)" :
                  "FTRAPcc trapped (vector 7 count)");
@@ -528,6 +568,229 @@ static void run_pred(int fam)
         json_obj_end();
         json_str("why", "predicate sweep changed on a later repetition (interpreter vs JIT)");
     }
+    amt_case_close();
+}
+
+/* ---- pred_live_arith: FBcc/FScc directly following FADD/FCMP/FTST ---- */
+static const ULONG live_vals[7][3] = {
+    { 0xbfff0000UL, 0xc0000000UL, 0 }, /* -1.5 (N) */
+    { 0x80000000UL, 0, 0 },            /* -0.0 (N|Z) */
+    { 0x00000000UL, 0, 0 },            /* +0.0 (Z) */
+    { 0x40000000UL, 0xa0000000UL, 0 }, /* +2.5 (pos) */
+    { 0xffff0000UL, 0, 0 },            /* -inf (N|I) */
+    { 0x7fff0000UL, 0, 0 },            /* +inf (I) */
+    { 0x7fff0000UL, 0xc0000000UL, 0 }, /* +QNaN (NAN) */
+};
+static const UBYTE live_cc[7] = { 8, 12, 4, 0, 10, 2, 1 };
+static const ULONG live_pzero[3] = { 0, 0, 0 };
+static const ULONG live_nzero[3] = { 0x80000000UL, 0, 0 };
+static const ULONG live_cmp_dst[7][3] = {
+    { 0xc0000000UL, 0x80000000UL, 0 }, /* -2.0 vs 1.0 -> N (8) */
+    { 0x3fff0000UL, 0x80000000UL, 0 }, /*  1.0 vs 1.0 -> Z (4) */
+    { 0x40000000UL, 0xc0000000UL, 0 }, /*  3.0 vs 1.0 -> pos (0) */
+    { 0xffff0000UL, 0, 0 },            /* -inf vs -inf -> N|Z (12) */
+    { 0x7fff0000UL, 0, 0 },            /* +inf vs 1.0 -> pos (0) */
+    { 0xffff0000UL, 0, 0 },            /* -inf vs 1.0 -> N (8) */
+    { 0x7fff0000UL, 0xc0000000UL, 0 }, /* QNaN vs 1.0 -> NAN (1) */
+};
+static const ULONG live_cmp_src[7][3] = {
+    { 0x3fff0000UL, 0x80000000UL, 0 },
+    { 0x3fff0000UL, 0x80000000UL, 0 },
+    { 0x3fff0000UL, 0x80000000UL, 0 },
+    { 0xffff0000UL, 0, 0 },
+    { 0x3fff0000UL, 0x80000000UL, 0 },
+    { 0x3fff0000UL, 0x80000000UL, 0 },
+    { 0x3fff0000UL, 0x80000000UL, 0 },
+};
+static const UBYTE live_cmp_cc[7] = { 8, 4, 0, 12, 0, 8, 1 };
+
+static int live_do_fscc;
+static const char *live_fail_kind;
+static ULONG live_fail_idx, live_exp_mask, live_got_mask, live_exp_f1, live_got_f1;
+static ULONG live_exp_f2, live_got_f2, live_got_ccr;
+
+static ULONG live_expected_mask(ULONG cc, int do_fscc)
+{
+    static const UBYTE bp[7] = { 0x02, 0x04, 0x01, 0x08, 0x07, 0x0e, 0x12 };
+    static const UBYTE sp[5] = { 0x02, 0x04, 0x01, 0x08, 0x12 };
+    const UWORD *truth = pred_truth_tab();
+    ULONG m = 0, k;
+    for (k = 0; k < 7; k++)
+        if ((truth[bp[k]] >> cc) & 1)
+            m |= 1UL << k;
+    if (do_fscc)
+        for (k = 0; k < 5; k++)
+            if ((truth[sp[k]] >> cc) & 1)
+                m |= 1UL << (7 + k);
+    return m;
+}
+
+static ULONG pred_live_arith_fn(ULONG iter)
+{
+    const UWORD *truth = pred_truth_tab();
+    ULONG i, out[4];
+    (void)iter;
+    for (i = 0; i < 7; i++) {
+        ULONG cc = live_cc[i];
+        ULONG em = live_expected_mask(cc, live_do_fscc);
+        ULONG ef1 = cc << 24;
+        ULONG ef2 = ef1 | ((cc & 1) ? 0x8080UL : 0);
+        const ULONG *dst = (i == 1) ? live_nzero : live_pzero;
+
+        fpu_live_fadd(live_vals[i], dst, out, (ULONG)live_do_fscc);
+        if (out[0] != em || out[1] != ef1 || out[2] != ef2 || out[3] != 0) {
+            live_fail_kind = "fadd"; live_fail_idx = i;
+            live_exp_mask = em; live_got_mask = out[0];
+            live_exp_f1 = ef1; live_got_f1 = out[1];
+            live_exp_f2 = ef2; live_got_f2 = out[2]; live_got_ccr = out[3];
+            return 1;
+        }
+        fpu_live_fadd_sig(live_vals[i], dst, out);
+        {
+            ULONG esig = (truth[0x12] >> cc) & 1;
+            if (out[0] != esig || out[1] != ef2 || out[2] != 0x15) {
+                live_fail_kind = "fadd_sig"; live_fail_idx = i;
+                live_exp_mask = esig; live_got_mask = out[0];
+                live_exp_f1 = ef2; live_got_f1 = out[1];
+                live_exp_f2 = 0x15; live_got_f2 = out[2]; live_got_ccr = out[2];
+                return 2;
+            }
+        }
+        fpu_live_ftst(live_vals[i], out, (ULONG)live_do_fscc);
+        if (out[0] != em || out[1] != ef1 || out[2] != ef2 || out[3] != 0) {
+            live_fail_kind = "ftst"; live_fail_idx = i;
+            live_exp_mask = em; live_got_mask = out[0];
+            live_exp_f1 = ef1; live_got_f1 = out[1];
+            live_exp_f2 = ef2; live_got_f2 = out[2]; live_got_ccr = out[3];
+            return 3;
+        }
+        {
+            ULONG ccc = live_cmp_cc[i];
+            ULONG cm = live_expected_mask(ccc, live_do_fscc);
+            ULONG cf1 = ccc << 24;
+            ULONG cf2 = cf1 | ((ccc & 1) ? 0x8080UL : 0);
+            ULONG cmask = ~0x02000000UL;     /* FCMP I bit is don't-care */
+            if (ccc & 1)
+                cmask &= ~0x08000000UL;      /* N on NaN compare not fixed by manual */
+            fpu_live_fcmp(live_cmp_src[i], live_cmp_dst[i], out, (ULONG)live_do_fscc);
+            if (out[0] != cm || ((out[1] ^ cf1) & cmask) || ((out[2] ^ cf2) & cmask) || out[3] != 0) {
+                live_fail_kind = "fcmp"; live_fail_idx = i;
+                live_exp_mask = cm; live_got_mask = out[0];
+                live_exp_f1 = cf1; live_got_f1 = out[1];
+                live_exp_f2 = cf2; live_got_f2 = out[2]; live_got_ccr = out[3];
+                return 4;
+            }
+        }
+    }
+    return 0;
+}
+
+static void case_pred_live_arith(int do_fscc)
+{
+    ULONG first = 0, badh = 0;
+    long r;
+    live_do_fscc = do_fscc;
+    r = amt_hot_checked(pred_live_arith_fn, amt_hot_reps(), &first, &badh);
+    if (r < 0) {
+        amt_case("pred_live_arith", AMT_ST_PASS, 0);
+        return;
+    }
+    amt_case_open("pred_live_arith", AMT_ST_FAIL);
+    json_obj("in");
+    json_str("producer", live_fail_kind);
+    json_int("case_idx", (long)live_fail_idx);
+    json_int("do_fscc", do_fscc);
+    json_obj_end();
+    json_obj("expect");
+    json_hex("outcomes", live_exp_mask);
+    json_hex("fpsr1", live_exp_f1);
+    json_hex("fpsr2", live_exp_f2);
+    json_int("ccr_err", 0);
+    json_obj_end();
+    json_obj("got");
+    json_hex("outcomes", live_got_mask);
+    json_hex("fpsr1", live_got_f1);
+    json_hex("fpsr2", live_got_f2);
+    json_hex("ccr_err", live_got_ccr);
+    json_obj_end();
+    json_int("hot_iteration", r);
+    json_str("why", "FBcc/FScc directly following FADD/FCMP/FTST in the same compiled block gave the wrong predicate outcome, corrupted FPSR/BSUN, or changed integer CCR");
+    amt_case_close();
+}
+
+/* ---- pred_fbcc_long: 32-bit displacement FBcc.L (forward + backward) ---- */
+static const UBYTE fbcc_long_preds[11] = {
+    0x00, 0x01, 0x02, 0x04, 0x07, 0x08, 0x0e, 0x0f, 0x12, 0x17, 0x18
+};
+static ULONG fbl_bp, fbl_bi, fbl_er, fbl_gr, fbl_ef, fbl_gf0, fbl_gf1, fbl_ccr, fbl_lcnt;
+
+static ULONG pred_fbcc_long_fn(ULONG iter)
+{
+    const UWORD *truth = pred_truth_tab();
+    ULONG k, i, fout[2], ccr, cnt;
+    (void)iter;
+    for (k = 0; k < 11; k++) {
+        ULONG p = fbcc_long_preds[k];
+        for (i = 0; i < 16; i++) {
+            ULONG in = (i << 24) | PRED_FPSR_LOW;
+            ULONG er = ((truth[p] >> i) & 1) ? 3UL : 0UL;
+            ULONG ef = in | (((p & 0x10) && (i & 1)) ? 0x8080UL : 0);
+            ULONG gr = fpu_fbcc_long_run(k, in, fout, &ccr);
+            if (gr != er || fout[0] != ef || fout[1] != ef || ccr != PRED_CCR_KEPT) {
+                fbl_bp = p; fbl_bi = i; fbl_er = er; fbl_gr = gr;
+                fbl_ef = ef; fbl_gf0 = fout[0]; fbl_gf1 = fout[1]; fbl_ccr = ccr;
+                fbl_lcnt = 10;
+                return 1;
+            }
+        }
+    }
+    cnt = fpu_fbcc_long_loop();
+    if (cnt != 10) {
+        fbl_lcnt = cnt;
+        return 2;
+    }
+    return 0;
+}
+
+static void case_pred_fbcc_long(void)
+{
+    ULONG first = 0, badh = 0;
+    long r = amt_hot_checked(pred_fbcc_long_fn, amt_hot_reps() / 4 + 1, &first, &badh);
+    if (r < 0) {
+        amt_case("pred_fbcc_long", AMT_ST_PASS, 0);
+        return;
+    }
+    amt_case_open("pred_fbcc_long", AMT_ST_FAIL);
+    if (badh == 2) {
+        json_obj("in");
+        json_str("test", "backward FBOGT.L countdown loop (10 -> 0)");
+        json_obj_end();
+        json_obj("expect");
+        json_int("count", 10);
+        json_obj_end();
+        json_obj("got");
+        json_int("count", (long)fbl_lcnt);
+        json_obj_end();
+    } else {
+        json_obj("in");
+        json_str("predicate", pred_names[fbl_bp]);
+        json_int("pred", (long)fbl_bp);
+        json_hex("fpsr", (fbl_bi << 24) | PRED_FPSR_LOW);
+        json_obj_end();
+        json_obj("expect");
+        json_int("fwd_bwd_bits", (long)fbl_er);
+        json_hex("fpsr", fbl_ef);
+        json_hex("ccr", PRED_CCR_KEPT);
+        json_obj_end();
+        json_obj("got");
+        json_int("fwd_bwd_bits", (long)fbl_gr);
+        json_hex("fpsr_fwd", fbl_gf0);
+        json_hex("fpsr_bwd", fbl_gf1);
+        json_hex("ccr", fbl_ccr);
+        json_obj_end();
+    }
+    json_int("hot_iteration", r);
+    json_str("why", "FBcc.L (32-bit displacement, forward or backward) took the wrong branch, corrupted FPSR/BSUN, or changed integer CCR");
     amt_case_close();
 }
 
@@ -558,6 +821,7 @@ static void trap_ctx(ULONG start, ULONG next, int code)
             json_int("frame_insn_off", (long)((((ULONG)amt_last_exc.frame[4] << 16) |
                                                amt_last_exc.frame[5]) - start));
             json_hexn("frame_opword", amt_last_exc.frame[7], 4);
+            json_hex("frame_ea", ((ULONG)amt_last_exc.frame[8] << 16) | amt_last_exc.frame[9]);
         }
         json_int("fsave_bytes", (long)at[0]);
         json_hex("fsave0", at[1]);
@@ -620,7 +884,7 @@ static void run_traps(void)
         else if (e->vec == 11)
             fl = (fm & FM_040) ? f_2 : f_02;
         else if (e->vec == 60)
-            fl = f_02;
+            fl = f_0;                    /* 68060 unimp EA: format 0, pc == start */
         else
             fl = f_023;
         ok = code == AMT_ABORT_UNEXPECTED && amt_last_exc.vector == e->vec;
@@ -632,8 +896,10 @@ static void run_traps(void)
                   "unsupported data type (packed decimal, denormal or unnormal operand) must take vector 55 on the 040/060 with no FPSP (MC68040 UM section 9, MC68060 UM section 6)";
         else if ((amt_last_exc.frame[3] & 0xfff) != e->vec * 4 || !fmt_allowed(fmt, fl))
             why = "wrong exception stack frame format/vector offset";
-        else if (amt_last_exc.pc != e->start && amt_last_exc.pc != e->next)
-            why = "stacked PC is neither the instruction nor the next one";
+        else if ((fmt == 0 && amt_last_exc.pc != e->start) ||
+                 (fmt == 3 && amt_last_exc.pc != e->next) ||
+                 (fmt == 2 && amt_last_exc.pc != e->start && amt_last_exc.pc != e->next))
+            why = "stacked PC does not match the exception stack frame format (fmt 0 -> insn, fmt 3 -> next)";
         else if (e->vec == 11 && (fm & FM_040) && (((at[1] >> 24) & 0xfe) != 0x40 || ((at[1] >> 16) & 0xff) != 0x30))
             why = "68040 after an unimplemented FP instruction: FSAVE must give the unimp frame (version $40/$41, size $30) the FPSP needs (MC68040 UM section 9)";
         else if (e->vec == 55 && (fm & FM_040) && (((at[1] >> 24) & 0xfe) != 0x40 ||
@@ -646,7 +912,7 @@ static void run_traps(void)
             json_obj("expect");
             json_int("vector", e->vec);
             json_str("format", fl == f_0 ? "0" : fl == f_2 ? "2" : fl == f_02 ? "0|2" : "0|2|3");
-            json_str("pc", "insn|next");
+            json_str("pc", fl == f_0 ? "insn" : "fmt0->insn,fmt3->next");
             json_obj_end();
             trap_ctx(e->start, e->next, code);
             json_str("why", why);
@@ -655,15 +921,75 @@ static void run_traps(void)
     }
 }
 
+static UWORD fpu_read_opword(ULONG addr)
+{
+    return *(const UWORD *)addr;
+}
+
 /* the accrued byte an EXC byte implies (M68000PM 1.6.3; MC68881UM 4.6.4):
  * IOP = BSUN|SNAN|OPERR, OVFL = OVFL, UNFL = UNFL&INEX2, DZ = DZ,
  * INEX = INEX1|INEX2|OVFL */
+static const char *exc_check(const struct xent *e, const UBYTE *fl, int code, ULONG *ax_out)
+{
+    int fmt = amt_last_exc.frame[3] >> 12;
+    ULONG ax = 0;
+    if (at[4] & 0xe000)
+        ax |= 0x80;
+    if (at[4] & 0x1000)
+        ax |= 0x40;
+    if ((at[4] & 0x0800) && (at[4] & 0x0200))
+        ax |= 0x20;
+    if (at[4] & 0x0400)
+        ax |= 0x10;
+    if (at[4] & 0x1300)
+        ax |= 0x08;
+    *ax_out = ax;
+    if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != e->vec)
+        return "enabled FPU exception (FPCR enable byte) must trap through its vector: 48 BSUN, 49 INEX, 50 DZ, 51 UNFL, 52 OPERR, 53 OVFL, 54 SNAN (MC68881 UM 6.1, MC68040 UM section 9, MC68060 UM section 6)";
+    if ((amt_last_exc.frame[3] & 0xfff) != e->vec * 4 || !fmt_allowed(fmt, fl))
+        return "wrong exception stack frame format/vector offset";
+    /* Couple stacked PC strictly to frame format:
+     *   - fmt 3 / fmt 9 (post/mid-instruction): PC is the following FNOP (e->fnop);
+     *   - fmt 0 (pre-instruction): PC is e->start for BSUN (immediate on FBcc),
+     *     or e->fnop for deferred arithmetic exceptions recognized at FNOP. */
+    if (fmt == 3 || fmt == 9) {
+        if (amt_last_exc.pc != e->fnop)
+            return "post/mid-instruction frame (fmt 3/9) must stack PC = following FNOP";
+    } else if (fmt == 0) {
+        ULONG want_pc = (e->vec == 48) ? e->start : e->fnop;
+        if (amt_last_exc.pc != want_pc)
+            return e->vec == 48 ?
+                "BSUN pre-instruction frame (fmt 0) must stack PC = FBcc instruction" :
+                "deferred arithmetic pre-instruction frame (fmt 0) must stack PC = following FNOP";
+    } else if (amt_last_exc.pc != e->start && amt_last_exc.pc != e->fnop) {
+        return "stacked PC is neither the operation nor the following FNOP";
+    }
+    if (fl == f_9) {
+        ULONG insn_addr = ((ULONG)amt_last_exc.frame[4] << 16) | amt_last_exc.frame[5];
+        UWORD want_op = fpu_read_opword(e->start);
+        if (insn_addr != e->start)
+            return "6888x move-out mid-instruction frame must contain the operation address at +$08 (MC68881/MC68882 UM 7.4.2.6, figure 7-16)";
+        if (amt_last_exc.frame[7] != want_op)
+            return "6888x format-9 frame word +$0E (frame[7]) must hold the faulting F-line opword";
+        if ((e->mask & EXC_MEM_EA) &&
+            (((ULONG)amt_last_exc.frame[8] << 16) | amt_last_exc.frame[9]) != e->data + 24)
+            return "6888x format-9 frame long +$10 (frame[8..9]) must hold the destination effective address for memory move-out";
+    }
+    if (!(at[4] & e->excbit))
+        return "the FPSR exception status bit of the trapped exception is not set";
+    if (e->vec != 48 && at[5] != e->start)
+        return "FPIAR must hold the address of the instruction that caused the exception";
+    if ((fm & FM_6888X) && (at[4] & 0xf8) != ax)
+        return "the FPSR accrued exception byte must be updated from the exception byte even when the exception traps (IOP = BSUN|SNAN|OPERR, OVFL, UNFL = UNFL&INEX2, DZ, INEX = INEX1|INEX2|OVFL; FPSR cleared before the operation; M68000PM 1.6.3, MC68881UM 4.6.4)";
+    return 0;
+}
+
 static void run_excs(void)
 {
     ULONG i;
     for (i = 0; i < fpu_n_exc; i++) {
         const struct xent *e = &fpu_exc_tab[i];
-        int code, fmt;
+        int code;
         const char *why = 0;
         const UBYTE *fl;
         ULONG hot_rep = 0, ax = 0;
@@ -671,51 +997,21 @@ static void run_excs(void)
             continue;
         if (!e->enable && hardware_fpu_policy(e->name))
             continue;
+        fl = (fm & FM_6888X) ? ((e->mask & EXC_MID_6888X) ? f_9 : f_0) :
+             (e->vec == 48 ? f_023 : f_03);
         fpu_exc_idx = i;
         code = amt_try(fpu_exc_run);
         fpu_after_trap(at);
-        fmt = amt_last_exc.frame[3] >> 12;
-        /* the accrued byte the exception byte implies (M68000PM 1.6.3):
-         * IOP = BSUN|SNAN|OPERR, OVFL, UNFL = UNFL&INEX2, DZ,
-         * INEX = INEX1|INEX2|OVFL */
-        if (at[4] & 0xe000)
-            ax |= 0x80;
-        if (at[4] & 0x1000)
-            ax |= 0x40;
-        if ((at[4] & 0x0800) && (at[4] & 0x0200))
-            ax |= 0x20;
-        if (at[4] & 0x0400)
-            ax |= 0x10;
-        if (at[4] & 0x1300)
-            ax |= 0x08;
-        fl = (fm & FM_6888X) ? ((e->mask & EXC_MID_6888X) ? f_9 : f_0) :
-             (e->vec == 48 ? f_023 : f_03);
-        if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != e->vec)
-            why = "enabled FPU exception (FPCR enable byte) must trap through its vector: 48 BSUN, 49 INEX, 50 DZ, 51 UNFL, 52 OPERR, 53 OVFL, 54 SNAN (MC68881 UM 6.1, MC68040 UM section 9, MC68060 UM section 6)";
-        else if ((amt_last_exc.frame[3] & 0xfff) != e->vec * 4 || !fmt_allowed(fmt, fl))
-            why = "wrong exception stack frame format/vector offset";
-        else if (amt_last_exc.pc != e->start && amt_last_exc.pc != e->fnop)
-            why = "stacked PC is neither the operation nor the following FNOP";
-        else if (fl == f_9 && (amt_last_exc.pc != e->fnop ||
-                 (((ULONG)amt_last_exc.frame[4] << 16) | amt_last_exc.frame[5]) != e->start))
-            why = "6888x move-out mid-instruction frame must contain the next instruction as ScanPC and the operation address at +$08 (MC68881/MC68882 UM 7.4.2.6, figure 7-16)";
-        else if (!(at[4] & e->excbit))
-            why = "the FPSR exception status bit of the trapped exception is not set";
-        else if (e->vec != 48 && at[5] != e->start)
-            why = "FPIAR must hold the address of the instruction that caused the exception";
-        else if ((fm & FM_6888X) && (at[4] & 0xf8) != ax)
-            why = "the FPSR accrued exception byte must be updated from the exception byte even when the exception traps (IOP = BSUN|SNAN|OPERR, OVFL, UNFL = UNFL&INEX2, DZ, INEX = INEX1|INEX2|OVFL; FPSR cleared before the operation; M68000PM 1.6.3, MC68881UM 4.6.4)";
-        /* Then again and again, until a JIT has compiled the trapping code
-         * (its exception paths: a compiled instruction that hands enabled or
-         * pending exceptions to the interpreter): the same trap every time. */
+        why = exc_check(e, fl, code, &ax);
+        /* Then again and again, until a JIT has compiled the trapping code:
+         * re-verify every invariant (vector, frame format, stacked PC, fmt-9
+         * fields, FPSR status/accrued bits, and FPIAR) on every repetition. */
         if (!why) {
             ULONG r, reps = amt_hot_reps() * 2;
             for (r = 1; r <= reps && !why; r++) {
                 code = amt_try(fpu_exc_run);
                 fpu_after_trap(at);
-                if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != e->vec ||
-                    !(at[4] & e->excbit))
-                    why = "repeated (hot, compiled by a JIT): the enabled FPU exception must still trap through its vector with its FPSR status bit set";
+                why = exc_check(e, fl, code, &ax);
             }
             if (why)
                 hot_rep = r - 1;
@@ -725,6 +1021,11 @@ static void run_excs(void)
             json_obj("expect");
             json_int("vector", e->vec);
             json_str("format", fl == f_0 ? "0" : fl == f_9 ? "9" : fl == f_03 ? "0|3" : "0|2|3");
+            if (fl == f_9) {
+                json_hexn("frame_opword", fpu_read_opword(e->start), 4);
+                if (e->mask & EXC_MEM_EA)
+                    json_hex("frame_ea", e->data + 24);
+            }
             json_hexn("fpsr_bit", e->excbit, 4);
             if (fm & FM_6888X)
                 json_hexn("aexc", ax, 2);
@@ -798,6 +1099,7 @@ static void case_frames(void)
     isz = o[4];
     nb = o[1];
     iv = o[5] >> 24;
+    idle_ver = iv;
     isize = (o[5] >> 16) & 0xff;
     /* null frame */
     if (fm & FM_060) {
@@ -881,26 +1183,62 @@ static void case_frames(void)
 
 static void case_frestore_bad(void)
 {
-    int code = amt_try(fpu_frestore_bad);
-    fpu_reset();
-    if (code == AMT_ABORT_UNEXPECTED && amt_last_exc.vector == 14) {
+    ULONG bads[2], fi, bad_frame_val = 0, got_a0 = 0;
+    const char *why = 0;
+    int code = 0, got_fmt = -1, got_vec = -1;
+
+    bads[0] = 0x5a5a5a5aUL;
+    if (fm & FM_060)
+        bads[1] = 0x00000100UL;          /* 68060: invalid format byte $01 */
+    else if (fm & FM_040)
+        bads[1] = ((idle_ver ? idle_ver : 0x40UL) << 24) | 0x00010000UL;
+    else
+        bads[1] = ((idle_ver ? idle_ver : 0x1fUL) << 24) | 0x00010000UL;
+
+    fpu_bad_oldv14 = amt_vec_set(14, fpu_bad_v14);
+    for (fi = 0; fi < 2 && !why; fi++) {
+        fpu_bad_frame[0] = bads[fi];
+        fpu_bad_frame[1] = 0;
+        fpu_bad_frame[2] = 0;
+        fpu_bad_frame[3] = 0;
+        fpu_bad_a0 = 0;
+        code = amt_try(fpu_frestore_bad);
+        fpu_reset();
+        got_vec = code ? (int)amt_last_exc.vector : -1;
+        got_fmt = code ? (int)(amt_last_exc.frame[3] >> 12) : -1;
+        got_a0 = fpu_bad_a0;
+        bad_frame_val = bads[fi];
+        if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != 14)
+            why = "FRESTORE of a frame with an invalid version, size, or format byte must take a format error (vector 14) (MC68020 UM section 10, MC68040 UM section 9, MC68060 UM section 6)";
+        else if (got_fmt != 0 || (amt_last_exc.frame[3] & 0xfff) != 14 * 4)
+            why = "FRESTORE format error (vector 14) must push a format $0 stack frame";
+        else if (got_a0 != (ULONG)fpu_bad_frame)
+            why = "FRESTORE (A0)+ format error must leave A0 unchanged (not postincremented)";
+    }
+    amt_vec_set(14, fpu_bad_oldv14);
+    fpu_bad_frame[0] = 0x5a5a5a5aUL;
+    if (!why) {
         amt_case("frestore_bad_frame", AMT_ST_PASS, 0);
         return;
     }
     amt_case_open("frestore_bad_frame", AMT_ST_FAIL);
     json_obj("expect");
     json_int("vector", 14);
+    json_int("format", 0);
+    json_hex("a0", (ULONG)fpu_bad_frame);
     json_obj_end();
     json_obj("got");
     json_int("code", code);
-    json_int("vector", code ? amt_last_exc.vector : -1);
+    json_int("vector", got_vec);
+    json_int("format", got_fmt);
+    json_hex("a0", got_a0);
     if (code)
         json_int("pc_off_from_routine", (long)(amt_last_exc.pc - (ULONG)fpu_frestore_bad));
     json_obj_end();
     json_obj("in");
-    json_str("frame", "5a5a5a5a 00000000 00000000 ...");
+    json_hex("frame0", bad_frame_val);
     json_obj_end();
-    json_str("why", "FRESTORE of a frame with an invalid version/format must take a format error (vector 14) (MC68020 UM section 10, MC68040 UM section 9, MC68060 UM section 6)");
+    json_str("why", why);
     amt_case_close();
 }
 
@@ -980,35 +1318,37 @@ static int eq(const ULONG *a, const ULONG *b, int n)
     return 1;
 }
 
-static void case_fmovem(void)
+static ULONG mv_d[24 + 4];
+static ULONG mv_endp, mv_want;
+static ULONG mv_st[12], mv_all[24];
+
+static ULONG fmovem_static_hot(ULONG iter)
 {
-    static ULONG d[24 + 4];
-    ULONG endp, want;
-    int code, i;
-    static const UBYTE order[8] = { 0, 0, 2, 1, 2, 5, 3, 7 };   /* source index per FP0..FP7 */
-    static ULONG e[24];
-
+    int i;
+    (void)iter;
     for (i = 0; i < 28; i++)
-        d[i] = 0x55555555UL;
-    fpu_fmovem_static(mv_src, d);
-    if (eq(mv_src, d, 24) && d[24] == 0x55555555UL)
-        amt_case("fmovem_static", AMT_ST_PASS, 0);
-    else
-        report_mem("fmovem_static", mv_src, d, 24,
-                   "FMOVEM.X moves registers without conversion: +0, -inf, QNaN, SNaN, denormal, unnormal, max, -1.5 must come back bit-exact (M68000PM FMOVEM; MC68040 UM section 9)", 0, 0);
+        mv_d[i] = 0x55555555UL;
+    fpu_fmovem_static(mv_src, mv_d);
+    return (eq(mv_src, mv_d, 24) && mv_d[24] == 0x55555555UL) ? 0 : 1;
+}
 
+static ULONG fmovem_predec_hot(ULONG iter)
+{
+    int i;
+    (void)iter;
     for (i = 0; i < 28; i++)
-        d[i] = 0x55555555UL;
-    want = (ULONG)&d[24] - 96;
-    endp = fpu_fmovem_predec(mv_src, &d[24]);
-    if (eq(mv_src, d, 24) && endp == want)
-        amt_case("fmovem_predec", AMT_ST_PASS, 0);
-    else
-        report_mem("fmovem_predec", mv_src, d, 24,
-                   "FMOVEM.X FP0-FP7,-(An): FP0 at the lowest address, An decremented by 96 (PRM FMOVEM: predecrement mask order); an = final An minus its start",
-                   want - (ULONG)&d[24], endp - (ULONG)&d[24]);
+        mv_d[i] = 0x55555555UL;
+    mv_want = (ULONG)&mv_d[24] - 96;
+    mv_endp = fpu_fmovem_predec(mv_src, &mv_d[24]);
+    return (eq(mv_src, mv_d, 24) && mv_endp == mv_want) ? 0 : 1;
+}
 
-    /* dynamic lists */
+static ULONG fmovem_dyn_hot(ULONG iter)
+{
+    int i, code;
+    const ULONG *gs = (const ULONG *)(fpu_dyn_buf + 96);
+    const ULONG *ga = (const ULONG *)(fpu_dyn_buf + 208);
+    (void)iter;
     for (i = 0; i < 96; i++)
         fpu_dyn_buf[i] = ((const UBYTE *)mv_src)[i];
     for (i = 96; i < 320; i++)
@@ -1016,49 +1356,650 @@ static void case_fmovem(void)
     fpu_dyn_buf[192] = 0xa5;
     fpu_dyn_buf[193] = 0x5a;
     code = amt_try(fpu_dyn_run);
+    if (code)
+        return 1;
+    if (!eq(mv_st, gs, 12) || gs[12] != 0x55555555UL)
+        return 2;
+    if (!eq(mv_all, ga, 24))
+        return 3;
+    return 0;
+}
+
+static void case_fmovem(void)
+{
+    int code, i;
+    ULONG first = 0, badh = 0;
+    long r;
+    static const UBYTE order[8] = { 0, 0, 2, 1, 2, 5, 3, 7 };   /* source index per FP0..FP7 */
+
+    r = amt_hot_checked(fmovem_static_hot, amt_hot_reps(), &first, &badh);
+    if (r < 0)
+        amt_case("fmovem_static", AMT_ST_PASS, 0);
+    else
+        report_mem("fmovem_static", mv_src, mv_d, 24,
+                   "FMOVEM.X moves registers without conversion: +0, -inf, QNaN, SNaN, denormal, unnormal, max, -1.5 must come back bit-exact (cold and hot; M68000PM FMOVEM; MC68040 UM section 9)", 0, 0);
+
+    r = amt_hot_checked(fmovem_predec_hot, amt_hot_reps(), &first, &badh);
+    if (r < 0)
+        amt_case("fmovem_predec", AMT_ST_PASS, 0);
+    else
+        report_mem("fmovem_predec", mv_src, mv_d, 24,
+                   "FMOVEM.X FP0-FP7,-(An): FP0 at the lowest address, An decremented by 96 (cold and hot; PRM FMOVEM: predecrement mask order); an = final An minus its start",
+                   mv_want - (ULONG)&mv_d[24], mv_endp - (ULONG)&mv_d[24]);
+
+    /* dynamic lists */
+    for (i = 0; i < 3; i++) {
+        mv_st[i] = mv_src[0 * 3 + i];
+        mv_st[3 + i] = mv_src[2 * 3 + i];
+        mv_st[6 + i] = mv_src[5 * 3 + i];
+        mv_st[9 + i] = mv_src[7 * 3 + i];
+    }
+    for (i = 0; i < 8; i++) {
+        mv_all[i * 3] = mv_src[order[i] * 3];
+        mv_all[i * 3 + 1] = mv_src[order[i] * 3 + 1];
+        mv_all[i * 3 + 2] = mv_src[order[i] * 3 + 2];
+    }
     if ((fm & FM_060) && !(amt_par.flags & AMT_F_FPUCOMPAT)) {
-        fpu_after_trap(at);
-        if (code == AMT_ABORT_UNEXPECTED && amt_last_exc.vector == 60)
+        ULONG rep, reps = amt_hot_reps();
+        const char *why = 0;
+        for (rep = 0; rep <= reps && !why; rep++) {
+            for (i = 0; i < 96; i++)
+                fpu_dyn_buf[i] = ((const UBYTE *)mv_src)[i];
+            fpu_dyn_buf[192] = 0xa5;
+            fpu_dyn_buf[193] = 0x5a;
+            code = amt_try(fpu_dyn_run);
+            fpu_after_trap(at);
+            if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != 60 ||
+                (amt_last_exc.frame[3] >> 12) != 0)
+                why = "68060: FMOVEM.X with a dynamic register list is an unimplemented effective address: vector 60, format 0 (MC68060 UM section 6)";
+        }
+        if (!why)
             amt_case("fmovem_dynamic", AMT_ST_PASS, 0);
         else {
             amt_case_open("fmovem_dynamic", AMT_ST_FAIL);
             json_obj("expect");
             json_int("vector", 60);
+            json_int("format", 0);
             json_obj_end();
             trap_ctx((ULONG)fpu_dyn_run, 0, code);
-            json_str("why", "68060: FMOVEM.X with a dynamic register list is an unimplemented effective address: vector 60 (MC68060 UM section 6)");
+            json_str("why", why);
             amt_case_close();
         }
         return;
     }
-    {
-        static ULONG st[12], all[24];
-        const ULONG *gs = (const ULONG *)(fpu_dyn_buf + 96);
-        const ULONG *ga = (const ULONG *)(fpu_dyn_buf + 208);
-        for (i = 0; i < 3; i++) {
-            st[i] = mv_src[0 * 3 + i];
-            st[3 + i] = mv_src[2 * 3 + i];
-            st[6 + i] = mv_src[5 * 3 + i];
-            st[9 + i] = mv_src[7 * 3 + i];
+    r = amt_hot_checked(fmovem_dyn_hot, amt_hot_reps(), &first, &badh);
+    if (r < 0)
+        amt_case("fmovem_dynamic", AMT_ST_PASS, 0);
+    else if (badh == 1)
+        report_mem("fmovem_dynamic", mv_st, mv_st, 0, "dynamic FMOVEM.X trapped on a 6888x/68040 or under the explicit 68060 FPU compatibility policy", 0, 1);
+    else if (badh == 2)
+        report_mem("fmovem_dynamic", mv_st, (const ULONG *)(fpu_dyn_buf + 96), 12,
+                   "FMOVEM.X D0,(An) with D0=$A5 (control mode, bit 7 = FP0) must store FP0, FP2, FP5, FP7 in that order and nothing more", 0, 0);
+    else
+        report_mem("fmovem_dynamic", mv_all, (const ULONG *)(fpu_dyn_buf + 208), 24,
+                   "FMOVEM.X (An)+,D1 with D1=$5A must load FP1, FP3, FP4, FP6 from consecutive memory (FP0-7 shown after)", 0, 0);
+}
+
+/* --------------------------------------------- exc_ea_read_order (CIA-B ICR) */
+static void trigger_ciab_ta(void)
+{
+    ULONG t0;
+    (void)cia_rd(CIAB_BASE, C_ICR);
+    cia_wr(CIAB_BASE, C_CRA, 0);
+    cia_wr(CIAB_BASE, C_TALO, 0x10);
+    cia_wr(CIAB_BASE, C_TAHI, 0x00);
+    cia_wr(CIAB_BASE, C_CRA, CR_RUNMODE | CR_LOAD | CR_START);
+    t0 = cia_now();
+    while ((cia_rd(CIAB_BASE, C_CRA) & CR_START) && cia_now() - t0 < 20000UL)
+        ;
+}
+
+static void case_exc_ea_read_order(void)
+{
+    struct cia_saved ciab;
+    static volatile UBYTE warm_byte = 1;
+    ULONG reps = AMT_QUICK() ? 100 : 500;
+    ULONG i, cnt_b = 0;
+    LONG val_a = 0, warm_bad = 0;
+    UBYTE icr_b = 0;
+    const char *why = 0;
+    amt_vec_fn old_v50;
+
+    cia_save(&ciab, CIAB_BASE, 0);
+    fpu_reset();
+
+    /* Subcheck A (all FPUs): OPERR enabled (none raised), warm FMOVE.B (A0),FP0
+     * on RAM, then read CIA-B ICR ($BFDD00) once. A double-read before
+     * interpreter fallback clears ICR and loads 0 instead of bit 0 = 1. */
+    for (i = 0; i < reps; i++) {
+        LONG v = fpu_ea_order_a((const void *)&warm_byte);
+        if (v != 1) {
+            warm_bad = v;
+            why = "warm-up FMOVE.B (A0),FP0 with FPCR=$2000 (OPERR enabled, none raised) returned the wrong value from RAM";
+            break;
         }
-        for (i = 0; i < 8; i++) {
-            all[i * 3] = mv_src[order[i] * 3];
-            all[i * 3 + 1] = mv_src[order[i] * 3 + 1];
-            all[i * 3 + 2] = mv_src[order[i] * 3 + 2];
-        }
-        for (i = 0; i < 24; i++)
-            e[i] = all[i];
-        if (code)
-            report_mem("fmovem_dynamic", st, st, 0, "dynamic FMOVEM.X trapped on a 6888x/68040 or under the explicit 68060 FPU compatibility policy", 0, 1);
-        else if (!eq(st, gs, 12) || gs[12] != 0x55555555UL)
-            report_mem("fmovem_dynamic", st, gs, 12,
-                       "FMOVEM.X D0,(An) with D0=$A5 (control mode, bit 7 = FP0) must store FP0, FP2, FP5, FP7 in that order and nothing more", 0, 0);
-        else if (!eq(e, ga, 24))
-            report_mem("fmovem_dynamic", e, ga, 24,
-                       "FMOVEM.X (An)+,D1 with D1=$5A must load FP1, FP3, FP4, FP6 from consecutive memory (FP0-7 shown after)", 0, 0);
-        else
-            amt_case("fmovem_dynamic", AMT_ST_PASS, 0);
     }
+    if (!why) {
+        trigger_ciab_ta();
+        val_a = fpu_ea_order_a((const void *)0xbfdd00UL);
+        if ((val_a & 1) != 1)
+            why = "compiled FMOVE.B (A0),FP0 with OPERR enabled read CIA-B ICR ($BFDD00) twice before falling back to the interpreter, clearing Timer A bit 0";
+    }
+
+    /* Subcheck B (6888x): deferred DZ pending before FMOVE.B (A0),FP0.
+     * The vector-50 handler reads $BFDD00 before FSAVE+RTE; if FMOVE.B
+     * prefetched its memory operand before checking the pending exception,
+     * ICR bit 0 is already cleared when the handler runs. */
+    if (!why && (fm & FM_6888X)) {
+        old_v50 = amt_vec_set(50, fpu_ea_order_v50);
+        fpu_ea_order_cnt = 0;
+        fpu_ea_order_icr = 0;
+        for (i = 0; i < reps; i++)
+            fpu_ea_order_b((const void *)&warm_byte);
+        trigger_ciab_ta();
+        fpu_ea_order_icr = 0;
+        fpu_ea_order_b((const void *)0xbfdd00UL);
+        amt_vec_set(50, old_v50);
+        cnt_b = fpu_ea_order_cnt;
+        icr_b = fpu_ea_order_icr;
+        if (cnt_b != reps + 1)
+            why = "pending DZ before FMOVE.B (A0),FP0 did not trap through vector 50 on every iteration";
+        else if ((icr_b & 1) != 1)
+            why = "compiled FMOVE.B (A0),FP0 read CIA-B ICR ($BFDD00) before checking the pending DZ exception (handler saw ICR bit 0 = 0)";
+    }
+
+    fpu_reset();
+    cia_restore(&ciab);
+
+    if (!why) {
+        amt_case("exc_ea_read_order", AMT_ST_PASS, 0);
+        return;
+    }
+    amt_case_open("exc_ea_read_order", AMT_ST_FAIL);
+    json_obj("expect");
+    json_int("subcheck_a_icr_bit0", 1);
+    if (fm & FM_6888X) {
+        json_int("subcheck_b_v50_count", (long)(reps + 1));
+        json_int("subcheck_b_icr_bit0", 1);
+    }
+    json_obj_end();
+    json_obj("got");
+    json_int("warm_bad", warm_bad);
+    json_int("subcheck_a_val", val_a);
+    if (fm & FM_6888X) {
+        json_int("subcheck_b_v50_count", (long)cnt_b);
+        json_hexn("subcheck_b_icr", icr_b, 2);
+    }
+    json_obj_end();
+    json_str("why", why);
+    amt_case_close();
+}
+
+/* --------------------------------------------- trap060_an_commit_rollback */
+static void case_trap060_an_commit_rollback(void)
+{
+    const char *why = 0, *sub = 0;
+    int code = 0, got_vec = -1, want_vec = 0;
+    ULONG want_a0 = 0, got_a0 = 0;
+
+    if (!(fm & FM_060))
+        return;
+    if (hardware_fpu_policy("trap060_an_commit_rollback"))
+        return;
+
+    /* 1. Mid-instruction vector 55: FADD.X (A0)+,FP0 on denormal -> A0 stays +12 */
+    fpu_060_trap_a0 = 0;
+    fpu_060_oldvec = amt_vec_set(55, fpu_060_trap_v);
+    code = amt_try(fpu_060_mid55);
+    amt_vec_set(55, fpu_060_oldvec);
+    fpu_after_trap(at);
+    if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != 55 ||
+        fpu_060_trap_a0 != (ULONG)fpu_d_denx + 12) {
+        sub = "mid_vec55_fadd_postinc";
+        want_vec = 55; got_vec = code ? (int)amt_last_exc.vector : -1;
+        want_a0 = (ULONG)fpu_d_denx + 12; got_a0 = fpu_060_trap_a0;
+        why = "68060 mid-instruction vector 55 (FADD.X (A0)+,FP0 on denormal): source operand was consumed, so A0 must stay incremented (+12) (MC68060 UM section 6)";
+    }
+
+    /* 2. Unimplemented instruction vector 11: FSIN.X (A0)+,FP0 -> A0 rolled back (+0) */
+    if (!why) {
+        fpu_060_trap_a0 = 0;
+        fpu_060_oldvec = amt_vec_set(11, fpu_060_trap_v);
+        code = amt_try(fpu_060_unimp11);
+        amt_vec_set(11, fpu_060_oldvec);
+        fpu_after_trap(at);
+        if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != 11 ||
+            fpu_060_trap_a0 != (ULONG)fpu_d_none) {
+            sub = "unimp_vec11_fsin_postinc";
+            want_vec = 11; got_vec = code ? (int)amt_last_exc.vector : -1;
+            want_a0 = (ULONG)fpu_d_none; got_a0 = fpu_060_trap_a0;
+            why = "68060 unimplemented FP instruction vector 11 (FSIN.X (A0)+,FP0): A0 must be rolled back (+0) so FPSP can re-evaluate EA (MC68060 UM section 6)";
+        }
+    }
+
+    /* 3. Pre-instruction pending exception before FMOVE.X (A0)+,FP0 -> A0 rolled back (+0) */
+    if (!why) {
+        fpu_060_trap_a0 = 0;
+        fpu_060_oldvec = amt_vec_set(50, fpu_060_trap_v);
+        code = amt_try(fpu_060_pre50);
+        amt_vec_set(50, fpu_060_oldvec);
+        fpu_after_trap(at);
+        if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != 50 ||
+            fpu_060_trap_a0 != (ULONG)fpu_d_none) {
+            sub = "pre_vec50_fmove_postinc";
+            want_vec = 50; got_vec = code ? (int)amt_last_exc.vector : -1;
+            want_a0 = (ULONG)fpu_d_none; got_a0 = fpu_060_trap_a0;
+            why = "68060 pre-instruction pending exception before FMOVE.X (A0)+,FP0: A0 must be rolled back (+0) (MC68060 UM section 6)";
+        }
+    }
+
+    if (!why) {
+        amt_case("trap060_an_commit_rollback", AMT_ST_PASS, 0);
+        return;
+    }
+    amt_case_open("trap060_an_commit_rollback", AMT_ST_FAIL);
+    json_obj("in");
+    json_str("subcheck", sub);
+    json_obj_end();
+    json_obj("expect");
+    json_int("vector", want_vec);
+    json_hex("a0", want_a0);
+    json_obj_end();
+    json_obj("got");
+    json_int("code", code);
+    json_int("vector", got_vec);
+    json_hex("a0", got_a0);
+    json_obj_end();
+    json_str("why", why);
+    amt_case_close();
+}
+
+/* --------------------------------------------- jit_fpcr_guard */
+struct guard_golden {
+    ULONG fpcr;
+    ULONG div13[3];
+    ULONG sqrt2[3];
+    ULONG loop65[3];
+};
+
+static const struct guard_golden guard_tab[6] = {
+    { 0x0000UL, { 0x3ffd0000UL, 0xaaaaaaaaUL, 0xaaaaaaabUL },
+                { 0x3fff0000UL, 0xb504f333UL, 0xf9de6484UL },
+                { 0x3fff0000UL, 0x99999999UL, 0x9999999aUL } },
+    { 0x0040UL, { 0x3ffd0000UL, 0xaaaaab00UL, 0x00000000UL },
+                { 0x3fff0000UL, 0xb504f300UL, 0x00000000UL },
+                { 0x3fff0000UL, 0x99999a00UL, 0x00000000UL } },
+    { 0x0050UL, { 0x3ffd0000UL, 0xaaaaaa00UL, 0x00000000UL },
+                { 0x3fff0000UL, 0xb504f300UL, 0x00000000UL },
+                { 0x3fff0000UL, 0x99999900UL, 0x00000000UL } },
+    { 0x0080UL, { 0x3ffd0000UL, 0xaaaaaaaaUL, 0xaaaaa800UL },
+                { 0x3fff0000UL, 0xb504f333UL, 0xf9de6800UL },
+                { 0x3fff0000UL, 0x99999999UL, 0x99999800UL } },
+    { 0x1000UL, { 0x3ffd0000UL, 0xaaaaaaaaUL, 0xaaaaaaabUL },
+                { 0x3fff0000UL, 0xb504f333UL, 0xf9de6484UL },
+                { 0x3fff0000UL, 0x99999999UL, 0x9999999aUL } },
+    { 0x0200UL, { 0x3ffd0000UL, 0xaaaaaaaaUL, 0xaaaaaaabUL },
+                { 0x3fff0000UL, 0xb504f333UL, 0xf9de6484UL },
+                { 0x3fff0000UL, 0x99999999UL, 0x9999999aUL } },
+};
+
+static const struct guard_golden *guard_find(ULONG fpcr_val)
+{
+    int i;
+    for (i = 0; i < 6; i++)
+        if (guard_tab[i].fpcr == fpcr_val)
+            return &guard_tab[i];
+    return &guard_tab[0];
+}
+
+static int guard_x_eq(const ULONG *e, const ULONG *g)
+{
+    return ((e[0] ^ g[0]) & 0xffff0000UL) == 0 && e[1] == g[1] && e[2] == g[2];
+}
+
+static int guard_check_calc(ULONG fpcr_val, const ULONG *got, ULONG inex_delta,
+                            const char **what, const ULONG **exp_x, const ULONG **got_x,
+                            ULONG *exp_u, ULONG *got_u)
+{
+    const struct guard_golden *gg = guard_find(fpcr_val);
+    if (!guard_x_eq(gg->div13, got)) {
+        *what = "1/3"; *exp_x = gg->div13; *got_x = got;
+        return 0;
+    }
+    if (!guard_x_eq(gg->sqrt2, got + 3)) {
+        *what = "sqrt(2)"; *exp_x = gg->sqrt2; *got_x = got + 3;
+        return 0;
+    }
+    if (got[6] != 0x00000208UL) {
+        *what = "fpsr"; *exp_x = 0; *exp_u = 0x00000208UL; *got_u = got[6];
+        return 0;
+    }
+    if (fpcr_val == 0x0200UL && inex_delta == 0) {
+        *what = "inex2_traps"; *exp_x = 0; *exp_u = 2; *got_u = 0;
+        return 0;
+    }
+    if (fpcr_val != 0x0200UL && inex_delta != 0) {
+        *what = "spurious_inex2_traps"; *exp_x = 0; *exp_u = 0; *got_u = inex_delta;
+        return 0;
+    }
+    return 1;
+}
+
+static void case_jit_fpcr_guard(void)
+{
+    static const ULONG warmed_fpcrs[5] = { 0x0040UL, 0x0080UL, 0x1000UL, 0x0050UL, 0x0200UL };
+    static const ULONG bra_fpcrs[5] = { 0x0040UL, 0x0050UL, 0x0080UL, 0x0200UL, 0x0000UL };
+    static const ULONG called_seq[11] = {
+        0x0000UL, 0x0040UL, 0x0000UL, 0x0080UL, 0x0000UL, 0x1000UL,
+        0x0000UL, 0x0050UL, 0x0000UL, 0x0200UL, 0x0000UL
+    };
+    static const ULONG inline_seq[6] = { 0x0040UL, 0x0050UL, 0x0080UL, 0x1000UL, 0x0200UL, 0x0000UL };
+    static ULONG out[42];
+    amt_vec_fn old_v49;
+    ULONG i, j, k, c0, iters = AMT_QUICK() ? 8 : 24;
+    const char *sub = 0, *what = 0;
+    const ULONG *exp_x = 0, *got_x = 0;
+    ULONG fail_fpcr = 0, fail_iter = 0, exp_u = 0, got_u = 0;
+
+    fpu_reset();
+    fpu_guard_inex_cnt = 0;
+    old_v49 = amt_vec_set(49, fpu_guard_v49);
+
+    /* 1. Warmed per-FPCR copies (below recompilation limit): 0 -> fpcr -> 0 -> fpcr */
+    for (i = 0; i < 5 && !sub; i++) {
+        ULONG seq[3];
+        seq[0] = warmed_fpcrs[i]; seq[1] = 0; seq[2] = warmed_fpcrs[i];
+        for (j = 0; j < 12; j++)
+            fpu_guard_call(0, fpu_guard_copies[i], out);
+        for (j = 0; j < 3 && !sub; j++)
+            for (k = 0; k < 4 && !sub; k++) {
+                c0 = fpu_guard_inex_cnt;
+                fpu_guard_call(seq[j], fpu_guard_copies[i], out);
+                if (!guard_check_calc(seq[j], out, fpu_guard_inex_cnt - c0,
+                                      &what, &exp_x, &got_x, &exp_u, &got_u)) {
+                    sub = "warmed_copy"; fail_fpcr = seq[j]; fail_iter = k;
+                }
+            }
+    }
+
+    /* 2. Direct BRA after FMOVE.L D0,FPCR into a block warmed at FPCR=0 */
+    if (!sub) {
+        for (j = 0; j < 12; j++) {
+            fpu_guard_call_bra(0, fpu_guard_bra_target, out);
+            fpu_guard_call_bra(0, fpu_guard_bra_jump, out);
+            fpu_guard_call_bra(0, fpu_guard_bra_src, out);
+        }
+        for (i = 0; i < 5 && !sub; i++)
+            for (k = 0; k < 6 && !sub; k++) {
+                c0 = fpu_guard_inex_cnt;
+                fpu_guard_call_bra(bra_fpcrs[i], fpu_guard_bra_src, out);
+                if (!guard_check_calc(bra_fpcrs[i], out, fpu_guard_inex_cnt - c0,
+                                      &what, &exp_x, &got_x, &exp_u, &got_u)) {
+                    sub = "bra_after_fpcr"; fail_fpcr = bra_fpcrs[i]; fail_iter = k;
+                }
+            }
+    }
+
+    /* 3. Register-called subroutine + FPU-only DBRA self-loop across alternating
+     * FPCR values, warmed at FPCR=0 and run past recompilation thresholds */
+    if (!sub) {
+        for (j = 0; j < 12; j++) {
+            fpu_guard_call(0, fpu_guard_calc, out);
+            fpu_guard_call(0, fpu_guard_loop, out);
+        }
+        for (i = 0; i < iters && !sub; i++) {
+            for (j = 0; j < 11 && !sub; j++) {
+                ULONG fv = called_seq[j];
+                const struct guard_golden *gg = guard_find(fv);
+                c0 = fpu_guard_inex_cnt;
+                fpu_guard_call(fv, fpu_guard_calc, out);
+                if (!guard_check_calc(fv, out, fpu_guard_inex_cnt - c0,
+                                      &what, &exp_x, &got_x, &exp_u, &got_u)) {
+                    sub = "called_calc"; fail_fpcr = fv; fail_iter = i;
+                    break;
+                }
+                c0 = fpu_guard_inex_cnt;
+                fpu_guard_call(fv, fpu_guard_loop, out);
+                if (!guard_x_eq(gg->loop65, out)) {
+                    sub = "called_self_loop"; what = "loop(6/5)";
+                    exp_x = gg->loop65; got_x = out; fail_fpcr = fv; fail_iter = i;
+                } else if (out[3] != 0x00000208UL) {
+                    sub = "called_self_loop"; what = "fpsr";
+                    exp_u = 0x00000208UL; got_u = out[3]; fail_fpcr = fv; fail_iter = i;
+                } else if ((fv == 0x0200UL) != (fpu_guard_inex_cnt - c0 != 0)) {
+                    sub = "called_self_loop"; what = "inex2_traps";
+                    exp_u = fv == 0x0200UL ? 1 : 0; got_u = fpu_guard_inex_cnt - c0;
+                    fail_fpcr = fv; fail_iter = i;
+                }
+            }
+            amt_watchdog_kick();
+        }
+    }
+
+    /* 4. Mid-block null FRESTORE inside a $0040-entered hot block */
+    if (!sub) {
+        const struct guard_golden *g0 = &guard_tab[0];
+        for (i = 0; i < iters + 8 && !sub; i++) {
+            fpu_guard_call_null(out);
+            if (!guard_x_eq(g0->div13, out)) {
+                sub = "null_frestore_in_0040"; what = "1/3_extended";
+                exp_x = g0->div13; got_x = out; fail_fpcr = 0x0040UL; fail_iter = i;
+            } else if (out[3] != 0) {
+                sub = "null_frestore_in_0040"; what = "fpcr_after_null";
+                exp_u = 0; got_u = out[3]; fail_fpcr = 0x0040UL; fail_iter = i;
+            } else if (out[4] != 0x00000208UL) {
+                sub = "null_frestore_in_0040"; what = "fpsr";
+                exp_u = 0x00000208UL; got_u = out[4]; fail_fpcr = 0x0040UL; fail_iter = i;
+            }
+        }
+    }
+
+    /* 5. Inline FMOVE.L #fpcr,FPCR immediately followed by arithmetic in same block */
+    if (!sub) {
+        for (i = 0; i < iters && !sub; i++) {
+            c0 = fpu_guard_inex_cnt;
+            fpu_guard_inline(out);
+            for (j = 0; j < 6 && !sub; j++) {
+                ULONG fv = inline_seq[j];
+                const ULONG *slot = &out[j * 7];
+                const struct guard_golden *gg = guard_find(fv);
+                if (!guard_x_eq(gg->div13, slot)) {
+                    sub = "inline_fpcr"; what = "1/3";
+                    exp_x = gg->div13; got_x = slot; fail_fpcr = fv; fail_iter = i;
+                } else if (!guard_x_eq(gg->sqrt2, slot + 3)) {
+                    sub = "inline_fpcr"; what = "sqrt(2)";
+                    exp_x = gg->sqrt2; got_x = slot + 3; fail_fpcr = fv; fail_iter = i;
+                } else if (slot[6] != 0x00000208UL) {
+                    sub = "inline_fpcr"; what = "fpsr";
+                    exp_u = 0x00000208UL; got_u = slot[6]; fail_fpcr = fv; fail_iter = i;
+                }
+            }
+            if (!sub && fpu_guard_inex_cnt - c0 == 0) {
+                sub = "inline_fpcr"; what = "inex2_traps";
+                exp_u = 2; got_u = 0; fail_fpcr = 0x0200UL; fail_iter = i;
+            }
+        }
+    }
+
+    amt_vec_set(49, old_v49);
+    fpu_reset();
+
+    if (!sub) {
+        amt_case("jit_fpcr_guard", AMT_ST_PASS, 0);
+        return;
+    }
+    amt_case_open("jit_fpcr_guard", AMT_ST_FAIL);
+    json_obj("in");
+    json_str("subcheck", sub);
+    json_str("what", what);
+    json_hexn("fpcr", fail_fpcr, 4);
+    json_int("iteration", (long)fail_iter);
+    json_obj_end();
+    json_obj("expect");
+    if (exp_x)
+        json_x("val", exp_x);
+    else
+        json_hex("val", exp_u);
+    json_obj_end();
+    json_obj("got");
+    if (exp_x)
+        json_x("val", got_x);
+    else
+        json_hex("val", got_u);
+    json_obj_end();
+    json_str("why", "compiled FPU code ignored an FPCR rounding-mode, precision, exception-enable, or null-FRESTORE change across calls, direct BRA, self-loops, or inline FPCR writes");
+    amt_case_close();
+}
+
+/* --------------------------------------------- fpu_ea_modes */
+static const ULONG ea_modes_exp[25] = {
+    2, 42, 2, 42,                              /* -(A7)/(A7)+ .B delta=2, val=42 */
+    0x00010001UL, 0x00000707UL,                /* .B +1/-1, val 7 */
+    0x00020002UL, 0xfffffb2eUL,                /* .W +2/-2, val -1234 */
+    0x00040004UL, 123456UL,                    /* .L +4/-4, val 123456 */
+    0x00040004UL, 0x3fc00000UL,                /* .S +4/-4, 1.5f */
+    0x00080008UL, 0xc00a0000UL, 0x00000000UL,  /* .D +8/-8, -3.25 */
+    0x000c000cUL, 0x3fff0000UL, 0xc0000000UL, 0x00000000UL, /* .X +12/-12, 1.5x */
+    111UL, (ULONG)-222L, 333UL, (ULONG)-444L, 555UL, (ULONG)-5L
+};
+static const char *const ea_modes_what[25] = {
+    "FMOVE.B FP0,-(A7) SP delta", "FMOVE.B FP0,-(A7) byte",
+    "FMOVE.B (A7)+,FP1 SP delta", "FMOVE.B (A7)+,FP1 val",
+    ".B (A2)+/-(A2) deltas", ".B value",
+    ".W (A2)+/-(A2) deltas", ".W value",
+    ".L (A2)+/-(A2) deltas", ".L value",
+    ".S (A2)+/-(A2) deltas", ".S value",
+    ".D (A2)+/-(A2) deltas", ".D hi", ".D lo",
+    ".X (A2)+/-(A2) deltas", ".X exp", ".X hi", ".X lo",
+    "d16(A2) +16", "d16(A2) -16", "d8(A2,D2.L)", "d8(A2,D2.W)", "d16(PC)", "#imm.B (-5)"
+};
+static ULONG ea_modes_got[25], ea_modes_bad_i;
+
+static ULONG ea_modes_hot_fn(ULONG iter)
+{
+    ULONG i;
+    (void)iter;
+    fpu_ea_modes_run(ea_modes_got);
+    for (i = 0; i < 25; i++)
+        if (ea_modes_got[i] != ea_modes_exp[i]) {
+            ea_modes_bad_i = i;
+            return i + 1;
+        }
+    return 0;
+}
+
+static void case_fpu_ea_modes(void)
+{
+    ULONG first = 0, badh = 0, rep, reps = amt_hot_reps();
+    long r;
+    int code = 0;
+
+    r = amt_hot_checked(ea_modes_hot_fn, reps, &first, &badh);
+    if (r >= 0) {
+        amt_case_open("fpu_ea_modes", AMT_ST_FAIL);
+        json_obj("in");
+        json_str("what", ea_modes_what[ea_modes_bad_i]);
+        json_int("hot_iteration", r);
+        json_obj_end();
+        json_obj("expect");
+        json_hex("val", ea_modes_exp[ea_modes_bad_i]);
+        json_obj_end();
+        json_obj("got");
+        json_hex("val", ea_modes_got[ea_modes_bad_i]);
+        json_obj_end();
+        json_str("why", "FPU addressing mode calculation, An step size (including -(A7)/(A7)+ .B stepping by 2), or immediate byte sign-extension failed in cold/hot execution");
+        amt_case_close();
+        return;
+    }
+
+    /* Illegal FMOVE.X FP0,#imm must always take vector 11 (format 0, PC = insn) */
+    for (rep = 0; rep <= reps; rep++) {
+        code = amt_try(fpu_ea_illegal_imm);
+        fpu_after_trap(at);
+        if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != 11 ||
+            (amt_last_exc.frame[3] >> 12) != 0 ||
+            amt_last_exc.pc != (ULONG)fpu_ea_illegal_imm_insn) {
+            amt_case_open("fpu_ea_modes", AMT_ST_FAIL);
+            json_obj("in");
+            json_str("what", "illegal FMOVE.X FP0,#imm");
+            json_int("hot_repetition", (long)rep);
+            json_obj_end();
+            json_obj("expect");
+            json_int("vector", 11);
+            json_int("format", 0);
+            json_int("pc_off", 0);
+            json_obj_end();
+            trap_ctx((ULONG)fpu_ea_illegal_imm_insn, 0, code);
+            json_str("why", "illegal immediate destination FMOVE.X FP0,#imm must take F-line vector 11 (format 0, PC = instruction) on all FPUs");
+            amt_case_close();
+            return;
+        }
+    }
+    amt_case("fpu_ea_modes", AMT_ST_PASS, 0);
+}
+
+/* --------------------------------------------- fnop_fpiar */
+static void case_fnop_fpiar(void)
+{
+    ULONG rep, reps = amt_hot_reps() / 2 + 1;
+    ULONG got = 0, want = 0;
+    int code = 0;
+    const char *sub = 0, *why = 0;
+
+    for (rep = 0; rep <= reps && !why; rep++) {
+        got = fpu_fnop_fpiar_quiet();
+        if (got != 0x00c0ffeeUL) {
+            sub = "fnop_quiet"; want = 0x00c0ffeeUL;
+            why = "FNOP must not modify FPIAR when no exception is pending (M68000PM FNOP; MC68060 UM 6.2.3)";
+            break;
+        }
+        code = amt_try(fpu_fnop_fpiar_pend);
+        fpu_after_trap(at);
+        if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != 50) {
+            sub = "fnop_pending_dz_trap"; want = 50; got = code ? amt_last_exc.vector : 0;
+            why = "FNOP after FDIV.L #0 with DZ enabled must take pending vector 50";
+            break;
+        }
+        if (at[5] != (ULONG)fpu_fnop_fpiar_div) {
+            sub = "fnop_pending_dz_fpiar"; want = (ULONG)fpu_fnop_fpiar_div; got = at[5];
+            why = "FNOP triggering a deferred exception must preserve FPIAR pointing to the excepting instruction, not FNOP";
+            break;
+        }
+        if (fm & FM_060) {
+            got = fpu_fbcc_fpiar_quiet();
+            if (got != (ULONG)fpu_fbcc_fpiar_qinsn) {
+                sub = "fbcc_060_quiet_fpiar"; want = (ULONG)fpu_fbcc_fpiar_qinsn;
+                why = "68060: non-FNOP FBcc must update FPIAR to the FBcc instruction address (MC68060 UM 6.2.3)";
+                break;
+            }
+            code = amt_try(fpu_fbcc_fpiar_pend);
+            fpu_after_trap(at);
+            if (code != AMT_ABORT_UNEXPECTED || amt_last_exc.vector != 50 ||
+                at[5] != (ULONG)fpu_fbcc_fpiar_pdiv) {
+                sub = "fbcc_060_pending_dz_fpiar"; want = (ULONG)fpu_fbcc_fpiar_pdiv; got = at[5];
+                why = "68060: FBcc recognizing a deferred exception must take vector 50 before updating FPIAR (FPIAR stays at FDIV)";
+                break;
+            }
+        }
+    }
+    fpu_reset();
+    if (!why) {
+        amt_case("fnop_fpiar", AMT_ST_PASS, 0);
+        return;
+    }
+    amt_case_open("fnop_fpiar", AMT_ST_FAIL);
+    json_obj("in");
+    json_str("subcheck", sub);
+    json_int("repetition", (long)rep);
+    json_obj_end();
+    json_obj("expect");
+    json_hex("val", want);
+    json_obj_end();
+    json_obj("got");
+    json_hex("val", got);
+    json_obj_end();
+    json_str("why", why);
+    amt_case_close();
 }
 
 /* --------------------------------------------- constant 68k registers */
@@ -1496,9 +2437,16 @@ void amt_run_fpu(void)
         if (i == 0 || !is060 || (amt_par.flags & AMT_F_FPUCOMPAT))
             run_pred((int)i);
     case_pred_ccr(!is060 || (amt_par.flags & AMT_F_FPUCOMPAT));
+    case_pred_live_arith(!is060 || (amt_par.flags & AMT_F_FPUCOMPAT));
+    case_pred_fbcc_long();
     case_fmovem();
+    case_fpu_ea_modes();
     case_grids();
     case_const_regs(!is060 || (amt_par.flags & AMT_F_FPUCOMPAT));
+    case_jit_fpcr_guard();
+    case_fnop_fpiar();
+    case_exc_ea_read_order();
+    case_trap060_an_commit_rollback();
     run_traps();
     run_excs();
 

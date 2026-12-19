@@ -37,6 +37,7 @@ typedef uint8_t UBYTE;
 #define FM_040 4
 #define FM_060 8
 #define EXC_MID_6888X 0x8000
+#define EXC_MEM_EA 0x4000
 struct { ULONG flags; } amt_par;
 struct { UWORD frame[16]; ULONG pc, vector; } amt_last_exc;
 struct tent { ULONG start, next; const char *name; ULONG data; UWORD vec, mask; };
@@ -69,7 +70,9 @@ static void json_obj(const char *key) { (void)key; }
 static void json_obj_end(void) {}
 static void json_int(const char *key, long value) { (void)key; (void)value; }
 static void json_str(const char *key, const char *value) { (void)key; (void)value; }
+static void json_hex(const char *key, ULONG value) { (void)key; (void)value; }
 static void json_hexn(const char *key, ULONG value, int width) { (void)key; (void)value; (void)width; }
+static UWORD fpu_read_opword(ULONG addr) { (void)addr; return 0xf200; }
 static void trap_ctx(ULONG start, ULONG next, int code) { (void)start; (void)next; (void)code; }
 static void fpu_trap_run(void) {
     const struct tent *e = &fpu_trap_tab[fpu_trap_idx];
@@ -85,13 +88,14 @@ static void fpu_exc_run(void) {
     const struct xent *e = &fpu_exc_tab[fpu_exc_idx];
     ++exc_runs;
     amt_last_exc.vector = wrong_vector_from && exc_runs >= wrong_vector_from ? 0 : e->vec;
-    amt_last_exc.pc = e->start;
+    amt_last_exc.pc = e->vec == 48 ? e->start : e->fnop;
     amt_last_exc.frame[3] = e->vec * 4;
     if (e->mask & EXC_MID_6888X) {
         amt_last_exc.frame[3] |= (forced_format < 0 ? 9 : forced_format) << 12;
         amt_last_exc.pc = e->fnop;
         amt_last_exc.frame[4] = e->start >> 16;
         amt_last_exc.frame[5] = e->start + wrong_instruction_pc;
+        amt_last_exc.frame[7] = 0xf200;
     }
     /* the hardware FPSR: exception byte plus the accrued byte it implies */
     at[4] = e->excbit | ((e->excbit & 0xe000) ? 0x80 : 0) | ((e->excbit & 0x1000) ? 0x48 : 0) |
@@ -103,6 +107,7 @@ static void fpu_after_trap(ULONG *out) { (void)out; }
 """
         code += function(source, "static int fmt_allowed(") + "\n" + formats
         code += function(source, "static void run_traps(") + "\n"
+        code += function(source, "static const char *exc_check(") + "\n"
         code += function(source, "static void run_excs(") + r"""
 int main(void) {
     for (unsigned model = 2; model <= 8; model *= 2) {
@@ -169,9 +174,10 @@ int main(void) {
     def test_060_compatibility_checks_computed_dynamic_and_predicate_results(self):
         source = SOURCE.read_text()
         dynamic = function(source, "static void case_fmovem(")
+        dyn_hot = function(source, "static ULONG fmovem_dyn_hot(")
         self.assertIn("if ((fm & FM_060) && !(amt_par.flags & AMT_F_FPUCOMPAT))", dynamic)
-        self.assertIn("!eq(st, gs, 12)", dynamic)
-        self.assertIn("!eq(e, ga, 24)", dynamic)
+        self.assertIn("!eq(mv_st, gs, 12)", dyn_hot)
+        self.assertIn("!eq(mv_all, ga, 24)", dyn_hot)
         main = function(source, "void amt_run_fpu(")
         self.assertIn("i == 0 || !is060 || (amt_par.flags & AMT_F_FPUCOMPAT)", main)
 

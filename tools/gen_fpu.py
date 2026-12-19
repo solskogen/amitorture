@@ -1023,7 +1023,7 @@ for bits in (0x00000001, 0x807FFFFF):
     vec("fmove_s_in", srcraw=(bits, 0, 0), dst=fin(7), res=v, mask=M6888X,
         note=f"single denormal {bits:08x} converts exactly (6888x; 040/060 trap instead)")
 group("conv_in_d")
-for hi, lo in ((0, 0), (0x3FF00000, 0), (0xC0090000, 0), (0x7FEFFFFF, 0xFFFFFFFF), (0x00100000, 0),
+for hi, lo in ((0, 0), (0x80000000, 0), (0x3FF00000, 0), (0xC0090000, 0), (0x7FEFFFFF, 0xFFFFFFFF), (0x00100000, 0),
                (0x7FF00000, 0), (0xFFF00000, 0), (0x3FB99999, 0x9999999A)):
     v = fmt_dec((hi << 32) | lo, 11, 52)
     for mode in MODES:
@@ -1033,6 +1033,8 @@ for hi, lo in ((0, 0), (0x3FF00000, 0), (0xC0090000, 0), (0x7FEFFFFF, 0xFFFFFFFF
             r = op_move(v, mode, prec)
             vec("fmove_d_in", mode, prec, srcraw=(hi, lo, 0), dst=fin(7), res=r.v, exc=r.exc,
                 note=f"double {hi:08x}{lo:08x}")
+vec("fmove_d_in", srcraw=(0x7FF80000, 0, 0), dst=fin(7), res=V("n", 0, nm=0xC000000000000000),
+    res_dc=(0, 0x80000000, 0), note="double QNaN -> extended NaN, fraction left-justified (j don't care)")
 vec("fmove_d_in", srcraw=(0x7FF00000, 1, 0), dst=fin(7), res=V("n", 0, nm=0xC000000000000800),
     exc=SNAN, res_dc=(0, 0x80000000, 0), note="double SNaN: SNAN set, result quieted")
 vec("fmove_d_in", srcraw=(0x00000000, 1, 0), dst=fin(7), res=fmt_dec(1, 11, 52), mask=M6888X,
@@ -1040,6 +1042,10 @@ vec("fmove_d_in", srcraw=(0x00000000, 1, 0), dst=fin(7), res=fmt_dec(1, 11, 52),
 group("conv_in_x")
 for v in (ZERO, NZERO, INF, NINF, fin(1), fin(-3), XMAXV, QNAN, NQNAN, DNAN):
     vec("fmove_x_in", src=None, srcraw=x_enc(v), dst=fin(7), res=v, note="extended " + desc_v(v))
+vec("fmove_x_in", srcraw=x_raw(0, 0x7FFF, 1 << 63), dst=fin(7), res=INF,
+    res_dc=(0, 0x80000000, 0), note="extended +inf with j=1 (j bit of result not checked)")
+vec("fmove_x_in", srcraw=x_raw(1, 0x7FFF, 1 << 63), dst=fin(7), res=NINF,
+    res_dc=(0, 0x80000000, 0), note="extended -inf with j=1 (j bit of result not checked)")
 vec("fmove_x_in", srcraw=x_enc(SNANV), dst=fin(7), res=quiet(SNANV), exc=SNAN,
     note="extended SNaN: SNAN set, result quieted (bit 62 set)")
 vx = fin(1 + P2(-40) + P2(-63))
@@ -1050,6 +1056,10 @@ for mode in MODES:
             note="1+2^-40+2^-63 rounded to the FPCR precision")
 vec("fmove_x_in", srcraw=x_raw(0, 0x3FFF, 0x4000000000000000), dst=fin(7), res=fin(Fr(1, 2)), mask=M6888X,
     note="unnormal $3FFF 40000000 00000000 is normalized to 0.5 (6888x)")
+vec("fmove_x_in", srcraw=x_raw(0, 0, 1 << 63), dst=fin(7), res=x_dec(0, 0x80000000, 0), mask=M6888X,
+    note="pseudo-denormal $0000 80000000 00000000 = 2^-16383 normal on 6888x")
+vec("fmove_x_in", srcraw=x_raw(0, 0x4000, 0), dst=fin(7), res=ZERO, mask=M6888X,
+    note="pseudo-zero $4000 00000000 00000000 normalizes to +0 (6888x)")
 vec("fmove_x_in", srcraw=x_raw(0, 0, 1), dst=fin(7), res=x_dec(0, 0, 1), mask=M6888X, fpsr_dc=UNFL,
     note="extended denormal (6888x)")
 vec("fmove_x_in", srcraw=x_raw(0, 0, 0), dst=fin(7), res=ZERO, note="+0")
@@ -1082,6 +1092,20 @@ def int_out_group(sz, bits):
             mem = (word << (32 - bits),)
             vec(f"fmove_{sz}_out", mode, PX, dst=fin(x), mem=mem, exc=exc,
                 note=f"rounded to integer in the FPCR mode = {n}")
+    # Rounding-boundary overflow inputs (hi+0.5: odd hi -> RN/RP overflow, RZ/RM in range;
+    # lo-0.5: even lo -> RN/RZ/RP in range, RM overflow)
+    for x in (Fr(hi) + Fr(1, 2), Fr(lo) - Fr(1, 2)):
+        for mode in MODES:
+            n = round_int(x, mode)
+            if n < lo or n > hi:
+                vec(f"fmove_{sz}_out", mode, PX, dst=fin(x), mem=(0,), exc=OPERR, fpsr_dc=INEX2,
+                    res_dc=(0xFFFFFFFF, 0, 0), mask=M6888X,
+                    note="rounding-boundary integer overflow: OPERR (stored value not checked)")
+            else:
+                word = n & ((1 << bits) - 1)
+                mem = (word << (32 - bits),)
+                vec(f"fmove_{sz}_out", mode, PX, dst=fin(x), mem=mem, exc=INEX2,
+                    note=f"rounding boundary stays in range = {n}")
     for v in (ZERO, NZERO):
         vec(f"fmove_{sz}_out", dst=v, mem=(0,), note="zero")
     for v, note in ((fin(hi + 1), "integer overflow"), (fin(lo - 1), "integer overflow"), (INF, "infinity"),
@@ -1098,9 +1122,20 @@ int_out_group("l", 32)
 def float_out_group(sz, enc, ebits, fbits, emin, emax):
     group(f"conv_out_{sz}")
     p = fbits + 1
+    # Subnormal just above a tie (2.5 * 2^(emin-fbits) + 1 ext ulp): RN must round to 3, not 2
+    sub_above_tie = x_dec((16383 + emin - fbits + 1) << 16, 0xA0000000, 0x00000001)
     srcs = [fin(1), fin(-2), fin(Fr(1, 3)), fin(Fr(-2, 3)), fin(1 + P2(-p)), fin(1 + P2(-p) + P2(-p - 5)),
             fin(1 + 3 * P2(-p)), fin(P2(emax + 1)), fin(-P2(emax + 1)), XMAXV,
-            fin(P2(emin - 1)), fin(-P2(emin - p - 3)), fin(P2(emin) * 3 / 4 + P2(emin - p - 5)), fin(P2(-16000))]
+            fin(P2(emin - 1)), fin(-P2(emin - p - 3)), fin(P2(emin) * 3 / 4 + P2(emin - p - 5)), fin(P2(-16000)),
+            sub_above_tie,
+            # Overflow-by-rounding boundaries (exact tie and 1 ext ulp below tie)
+            fin((2 - P2(-p)) * P2(emax)), fin((2 - P2(-p) - P2(-63)) * P2(emax)),
+            fin(-(2 - P2(-p)) * P2(emax)),
+            # Subnormal rounding up to minimum normal boundary
+            fin((1 - P2(-p)) * P2(emin)), fin((1 - P2(-p) - P2(-63)) * P2(emin))]
+    if sz == "s":
+        # Single vs double rounding: 1 + 2^-24 + 2^-60 -> 0x3F800001 (not 0x3F800000) in RN
+        srcs.append(fin(1 + P2(-24) + P2(-60)))
     for v in srcs:
         for mode in MODES:
             r, fl = round_real(v.s, Exact(v.m), p, emin, emax, mode)
@@ -1229,17 +1264,24 @@ ALLM, ALLP = MODES, PRECS
 dyadic_group("arith_fadd", op_add, [
     (fin(P2(-64)), fin(1), ALLM, (PX,), "tie at half an X ulp -> even"),
     (fin(P2(-64)), fin(1 + P2(-63)), ALLM, (PX,), "tie, odd lsb -> up in RN"),
+    (fin(P2(-64) + P2(-127)), fin(1), ALLM, (PX,), "distant sticky bit above X half-ulp tie -> up in RN"),
     (fin(P2(-24)), fin(1), ALLM, (PS,), "tie at half an S ulp"),
+    (fin(P2(-24) + P2(-70)), fin(1), ALLM, (PS,), "single vs double rounding: > half an S ulp -> 1+2^-23 in RN"),
     (fin(P2(-53)), fin(1), ALLM, (PD,), "tie at half a D ulp"),
     (fin(3 * P2(-66)), fin(1), ALLM, (PX,), "below half"),
     (fin(-1), fin(1), ALLM, (PX,), "x + -x: +0, but -0 in RM"),
+    (x_dec(0x80010000, 0x80000000, 0x00000000), x_dec(0x00010000, 0x80000000, 0x00000005),
+     ALLM, (PX,), "near-Emin cancellation to exact extended subnormal (6888x)"),
     (XMAXV, XMAXV, ALLM, (PX,), "overflow"),
     (fin(-XMAX), fin(-XMAX), ALLM, (PX,), "negative overflow"),
     (fin(Fr(1, 3)), fin(Fr(1, 3)), ALLM, ALLP, ""),
 ])
 dyadic_group("arith_fsub", lambda s, d, m, p: op_add(s, d, m, p, sub=True), [
     (fin(P2(-65)), fin(1), ALLM, (PX,), "1-2^-65: tie on a mantissa of all ones"),
+    (fin(P2(-65) + P2(-128)), fin(1), ALLM, (PX,), "distant sticky bit below 1-2^-65 tie -> down in RN"),
     (fin(1), fin(1), ALLM, (PX,), "x - x: +0, but -0 in RM"),
+    (x_dec(0x00010000, 0x80000000, 0x00000000), x_dec(0x00010000, 0x80000000, 0x00000005),
+     ALLM, (PX,), "near-Emin cancellation to exact extended subnormal (6888x)"),
     (fin(-XMAX), XMAXV, ALLM, (PX,), "overflow"),
     (fin(Fr(2, 3)), fin(1), ALLM, ALLP, ""),
 ])
@@ -1279,6 +1321,19 @@ for mode in MODES:
     for prec in PRECS:
         for x in (2, 3, Fr(1, 2)):
             emit_reg("fsqrt", op_sqrt, fin(x), None, mode, prec, note="correctly rounded square root")
+# 64-bit exact squares t^2 and neighbours t^2 +- 1 (odd biased exp 0x4000 -> even unbiased-63
+# exponent -> exact sqrt; even biased exp 0x3FFF -> irrational sqrt*sqrt(2))
+for t in (0xB504F334, 0xDEADBEEF, 0xFFFFFFFF):
+    sq = t * t
+    for be in (0x4000, 0x3FFF):
+        for delta in (-1, 0, 1):
+            m = sq + delta
+            if not (1 << 63 <= m < 1 << 64):
+                continue
+            v = x_dec(be << 16, m >> 32, m & 0xFFFFFFFF)
+            for mode in (MODES if delta != 0 else (RN,)):
+                emit_reg("fsqrt", op_sqrt, v, None, mode, PX,
+                         note=f"64-bit square neighbour t={t:08x} be={be:04x} d={delta:+d}")
 monadic_group("arith_fmove", op_move, MSPEC)
 for mode in MODES:
     for prec in PRECS:
@@ -1289,7 +1344,13 @@ monadic_group("arith_fabs", op_abs, MSPEC + (fin(-1), fin(5)))
 emit_reg("fabs", op_abs, fin(-(1 + P2(-30))), None, RN, PS, note="FABS rounds to the FPCR precision")
 monadic_group("arith_fneg", op_neg, MSPEC + (fin(-1), fin(5)))
 emit_reg("fneg", op_neg, fin(1 + P2(-30)), None, RZ, PS, note="FNEG rounds to the FPCR precision")
-INTS = (Fr(5, 2), Fr(7, 2), Fr(-5, 2), Fr(1, 2), Fr(-1, 2), Fr(27, 10), Fr(-27, 10), P2(70) + 1, Fr(3, 4))
+# Exact 64-bit boundary values around 2^62..2^63 (no silent rounding by fin())
+INTS_EXACT = (Fr(5, 2), Fr(7, 2), Fr(-5, 2), Fr(1, 2), Fr(-1, 2), Fr(3, 4),
+              P2(62) + Fr(1, 2), P2(62) + Fr(3, 2), P2(63) - Fr(1, 2), -(P2(63) - Fr(1, 2)),
+              P2(62) + 1, P2(63) - 1, P2(63) + 1, P2(63) + 2, P2(70))
+for _x in INTS_EXACT:
+    assert fin(_x).val() == _x, (_x, "not exact in 64-bit extended")
+INTS = INTS_EXACT + (Fr(27, 10), Fr(-27, 10))
 monadic_group("arith_fint", op_int, MSPEC + tuple(fin(x) for x in INTS), mask=M6888X | M060, modes=MODES)
 monadic_group("arith_fintrz", lambda s, m, p: op_int(s, m, p, rz=True), MSPEC + tuple(fin(x) for x in INTS),
               mask=M6888X | M060, modes=(RN, RP))
@@ -1311,8 +1372,10 @@ def modrem_group(name, rem):
     for a in SPECIALS:
         for b in SPECIALS:
             emit_reg(name[6:], lambda s, d, m, p: op_modrem(s, d, m, p, rem), b, a, mask=M6888X)
+    big_exact = (P2(63) + 7) * 128
+    assert fin(big_exact).val() == big_exact
     for dst, src in ((7, 2), (-7, 2), (7, -2), (-7, -2), (5, 2), (4, 2), (-4, 2), (Fr(11, 2), Fr(3, 2)),
-                     (P2(70), 3), (P2(70) + 1, 7), (1, 3), (2, 3), (Fr(3, 2), 1), (Fr(5, 2), 1)):
+                     (P2(70), 3), (big_exact, 7), (1, 3), (2, 3), (Fr(3, 2), 1), (Fr(5, 2), 1)):
         emit_reg(name[6:], lambda s, d, m, p: op_modrem(s, d, m, p, rem), fin(src), fin(dst), mask=M6888X,
                  note="quotient byte = sign + low 7 bits of the quotient")
 
@@ -1478,14 +1541,27 @@ for mode in MODES:
 for prec in (PS, PD):
     r = rnd(0, Approx(to_frac(crv[0])), RN, prec)
     vec("fmovecr_00", RN, prec, dst=fin(7), res=r.v, exc=r.exc, mask=M6888X, note="pi rounded to the FPCR precision")
+for mode in (RZ, RM):
+    r = rnd(0, Exact(Fr(10) ** 4096), mode, PX)
+    vec("fmovecr_3f", mode, PX, dst=fin(7), res=r.v, exc=r.exc, mask=M6888X,
+        note="10^4096 rounded in the FPCR mode")
 
 
 # ------------------------------------------------------------------ predicates
 def pred_true(p, n, z, nan):
+    """68040/68060 predicate truth function over all 16 explicit FPSR CC nibbles."""
     p &= 15
     return [False, z, not (nan or z or n), z or not (nan or n), n and not (nan or z), z or (n and not nan),
             not (nan or z), not nan, nan, nan or z, nan or not (n or z), nan or z or not n, nan or (n and not z),
             nan or z or n, not z, True][p]
+
+
+def pred_true_88x(p, n, z, nan):
+    """68881/68882 predicate truth function: Z takes priority when Z=1 and NAN=1."""
+    p &= 15
+    if nan:
+        return bool(p & 8) or (bool(z) and bool(p & 1))
+    return pred_true(p, n, z, nan)
 
 
 # ------------------------------------------------------------------ output
@@ -1505,7 +1581,7 @@ def main():
     w("\tmachine\t68040")
     w("\tfpu\t1")
     w("\txdef\t_fpu_optab\n\txdef\t_fpu_opnames\n\txdef\t_fpu_groups\n\txdef\t_fpu_n_groups")
-    w("\txdef\t_fpu_predtab\n\txdef\t_fpu_pred_truth\n\txdef\t_fpu_trapcnt")
+    w("\txdef\t_fpu_predtab\n\txdef\t_fpu_pred_truth\n\txdef\t_fpu_pred_truth_88x\n\txdef\t_fpu_trapcnt")
     w("\tsection\t.text,code")
     for i, (name, asm, kind, mask) in enumerate(OPS):
         w(f"op_{i}:\t; {name}")
@@ -1607,9 +1683,17 @@ def main():
     w("_fpu_pred_truth:")
     for p in range(32):
         m = 0
-        for i in range(16):        # i = FPSR CC nibble N Z I NAN
+        for i in range(16):        # i = FPSR CC nibble N Z I NAN (68040/68060)
             n, z, nan = (i >> 3) & 1, (i >> 2) & 1, i & 1
             if pred_true(p, n, z, nan):
+                m |= 1 << i
+        w(f"\tdc.w\t${m:04x}")
+    w("_fpu_pred_truth_88x:")
+    for p in range(32):
+        m = 0
+        for i in range(16):        # i = FPSR CC nibble N Z I NAN (68881/68882)
+            n, z, nan = (i >> 3) & 1, (i >> 2) & 1, i & 1
+            if pred_true_88x(p, n, z, nan):
                 m |= 1 << i
         w(f"\tdc.w\t${m:04x}")
     w("_fpu_trapcnt:\tdc.l\t0")

@@ -13,6 +13,9 @@
 	xdef	_fpu_frames
 	xdef	_fpu_frestore_bad
 	xdef	_fpu_bad_frame
+	xdef	_fpu_bad_v14
+	xdef	_fpu_bad_oldv14
+	xdef	_fpu_bad_a0
 	xdef	_fpu_fmovem_static
 	xdef	_fpu_fmovem_predec
 	xdef	_fpu_dyn_run
@@ -30,6 +33,49 @@
 	xdef	_fpu_exc_tab
 	xdef	_fpu_n_exc
 	xdef	_fpu_exc_idx
+	xdef	_fpu_live_fadd
+	xdef	_fpu_live_fcmp
+	xdef	_fpu_live_ftst
+	xdef	_fpu_live_fadd_sig
+	xdef	_fpu_fbcc_long_run
+	xdef	_fpu_fbcc_long_loop
+	xdef	_fpu_ea_order_a
+	xdef	_fpu_ea_order_b
+	xdef	_fpu_ea_order_v50
+	xdef	_fpu_ea_order_icr
+	xdef	_fpu_ea_order_cnt
+	xdef	_fpu_060_trap_v
+	xdef	_fpu_060_oldvec
+	xdef	_fpu_060_trap_a0
+	xdef	_fpu_060_mid55
+	xdef	_fpu_060_unimp11
+	xdef	_fpu_060_pre50
+	xdef	_fpu_d_denx
+	xdef	_fpu_d_none
+	xdef	_fpu_guard_v49
+	xdef	_fpu_guard_inex_cnt
+	xdef	_fpu_guard_call
+	xdef	_fpu_guard_call_bra
+	xdef	_fpu_guard_call_null
+	xdef	_fpu_guard_calc
+	xdef	_fpu_guard_copies
+	xdef	_fpu_guard_bra_target
+	xdef	_fpu_guard_bra_jump
+	xdef	_fpu_guard_bra_src
+	xdef	_fpu_guard_loop
+	xdef	_fpu_guard_inline
+	xdef	_fpu_ea_modes_run
+	xdef	_fpu_ea_illegal_imm
+	xdef	_fpu_ea_illegal_imm_insn
+	xdef	_fpu_fnop_fpiar_quiet
+	xdef	_fpu_fnop_fpiar_pend
+	xdef	_fpu_fnop_fpiar_div
+	xdef	_fpu_fnop_fpiar_fnop
+	xdef	_fpu_fbcc_fpiar_quiet
+	xdef	_fpu_fbcc_fpiar_qinsn
+	xdef	_fpu_fbcc_fpiar_pend
+	xdef	_fpu_fbcc_fpiar_pdiv
+	xdef	_fpu_fbcc_fpiar_pinsn
 
 	xref	_fpu_optab
 	xref	_fpu_predtab
@@ -185,10 +231,15 @@ _fpu_frames:
 	movem.l	(sp)+,d2/a2
 	rts
 
-; FRESTORE of an invalid frame (run under amt_try): format error, vector 14
+; FRESTORE of an invalid frame (run under amt_try): format error, vector 14.
+; Postincrement (A0)+ must leave A0 unchanged when the format error traps.
 _fpu_frestore_bad:
 	lea	_fpu_bad_frame,a0
-	frestore (a0)
+	frestore (a0)+
+	rts
+_fpu_bad_v14:
+	move.l	a0,_fpu_bad_a0
+	move.l	_fpu_bad_oldv14,-(sp)
 	rts
 
 ; ---------------------------------------------------------------- FMOVEM.X
@@ -481,6 +532,655 @@ x_unfl_dis_e:	fnop
 x_operr_int:	fmove.l	fp0,d0
 x_operr_int_e:	fnop
 		rts
+x_operr_int_mem: fmove.l fp0,(a0)
+x_operr_int_mem_e: fnop
+		rts
+
+; ---------------------------------------------------------------- pred_live_arith
+; Straight-line FADD/FCMP/FTST directly followed by FBcc/FScc in the same block
+; (no FMOVE.L Dn,FPSR in between). Tests live FP_RESULT predicates, CCR and FPSR.
+; Macro uses d0=outcome bits, d1=ccr_err, d2=ccr scratch, d3=fscc scratch,
+; d4=do_fscc, a1=out[4].
+LIVE_FB	macro	; pred, bit, ccr_val, tag
+	move.w	#\3,ccr
+	dc.w	$f280+\1
+	dc.w	.t_\4-*
+	dc.w	$42c2			; untaken: move ccr,d2
+	bra.s	.d_\4
+.t_\4:	dc.w	$42c2			; taken: move ccr,d2
+	bset	#\2,d0
+.d_\4:	cmp.w	#\3,d2
+	beq.s	.c_\4
+	or.w	#1,d1
+.c_\4:
+	endm
+
+LIVE_FS	macro	; pred, bit, ccr_val, tag
+	move.l	#$a5a5a500,d3
+	move.w	#\3,ccr
+	dc.w	$f243,\1		; fscc d3
+	dc.w	$42c2			; move ccr,d2
+	cmp.w	#\3,d2
+	beq.s	.fc_\4
+	or.w	#2,d1
+.fc_\4:	cmp.l	#$a5a5a5ff,d3
+	beq.s	.ft_\4
+	cmp.l	#$a5a5a500,d3
+	beq.s	.fd_\4
+	bset	#12,d0			; corrupt FScc byte/upper bits
+	bra.s	.fd_\4
+.ft_\4:	bset	#\2,d0
+.fd_\4:
+	endm
+
+LIVE_BODY macro	; pfx
+	LIVE_FB	$02,0,$15,\1_ogt
+	LIVE_FB	$04,1,$0a,\1_olt
+	LIVE_FB	$01,2,$15,\1_eq
+	LIVE_FB	$08,3,$0a,\1_un
+	LIVE_FB	$07,4,$15,\1_or
+	LIVE_FB	$0e,5,$0a,\1_ne
+	tst.l	d4
+	beq.w	.ns_\1
+	LIVE_FS	$02,7,$15,\1_sogt
+	LIVE_FS	$04,8,$0a,\1_solt
+	LIVE_FS	$01,9,$15,\1_seq
+	LIVE_FS	$08,10,$0a,\1_sun
+.ns_\1:	fmove.l	fpsr,4(a1)		; FPSR after non-signaling predicates
+	LIVE_FB	$12,6,$15,\1_gt		; signaling GT ($12)
+	tst.l	d4
+	beq.w	.nd_\1
+	LIVE_FS	$12,11,$0a,\1_sgt
+.nd_\1:	fmove.l	fpsr,8(a1)		; FPSR after signaling predicates
+	move.l	d0,(a1)
+	move.l	d1,12(a1)
+	endm
+
+; void fpu_live_fadd(const ULONG *src, const ULONG *dst, ULONG *out, ULONG do_fscc)
+_fpu_live_fadd:
+	movem.l	d2-d4/a2,-(sp)
+	move.l	20(sp),a0		; src
+	move.l	24(sp),a2		; dst
+	move.l	28(sp),a1		; out
+	move.l	32(sp),d4		; do_fscc
+	fmove.l	#0,fpcr
+	fmovem.x (a0),fp1
+	fmovem.x (a2),fp0
+	fmove.l	#0,fpsr
+	moveq	#0,d0
+	moveq	#0,d1
+	fadd.x	fp1,fp0
+	LIVE_BODY fa
+	fmove.l	#0,fpsr
+	movem.l	(sp)+,d2-d4/a2
+	rts
+
+; void fpu_live_fcmp(const ULONG *src, const ULONG *dst, ULONG *out, ULONG do_fscc)
+_fpu_live_fcmp:
+	movem.l	d2-d4/a2,-(sp)
+	move.l	20(sp),a0		; src
+	move.l	24(sp),a2		; dst
+	move.l	28(sp),a1		; out
+	move.l	32(sp),d4		; do_fscc
+	fmove.l	#0,fpcr
+	fmovem.x (a0),fp1
+	fmovem.x (a2),fp0
+	fmove.l	#0,fpsr
+	moveq	#0,d0
+	moveq	#0,d1
+	fcmp.x	fp1,fp0
+	LIVE_BODY fc
+	fmove.l	#0,fpsr
+	movem.l	(sp)+,d2-d4/a2
+	rts
+
+; void fpu_live_ftst(const ULONG *src, ULONG *out, ULONG do_fscc)
+_fpu_live_ftst:
+	movem.l	d2-d4,-(sp)
+	move.l	16(sp),a0		; src
+	move.l	20(sp),a1		; out
+	move.l	24(sp),d4		; do_fscc
+	fmove.l	#0,fpcr
+	fmovem.x (a0),fp1
+	fmove.l	#0,fpsr
+	moveq	#0,d0
+	moveq	#0,d1
+	ftst.x	fp1
+	LIVE_BODY ft
+	fmove.l	#0,fpsr
+	movem.l	(sp)+,d2-d4
+	rts
+
+; void fpu_live_fadd_sig(const ULONG *src, const ULONG *dst, ULONG *out)
+; FADD.X immediately followed by signaling FBGT.W (zero instructions in between).
+_fpu_live_fadd_sig:
+	movem.l	d2/a2,-(sp)
+	move.l	12(sp),a0
+	move.l	16(sp),a2
+	move.l	20(sp),a1
+	fmove.l	#0,fpcr
+	fmovem.x (a0),fp1
+	fmovem.x (a2),fp0
+	fmove.l	#0,fpsr
+	moveq	#0,d0
+	moveq	#0,d2
+	move.w	#$15,ccr
+	fadd.x	fp1,fp0
+	dc.w	$f292			; fbgt.w (signaling $12)
+	dc.w	.sig_t-*
+	dc.w	$42c2			; untaken: move ccr,d2
+	bra.s	.sig_d
+.sig_t:	dc.w	$42c2			; taken: move ccr,d2
+	moveq	#1,d0
+.sig_d:	fmove.l	fpsr,4(a1)
+	move.l	d0,(a1)
+	move.l	d2,8(a1)
+	fmove.l	#0,fpsr
+	movem.l	(sp)+,d2/a2
+	rts
+
+; ---------------------------------------------------------------- pred_fbcc_long
+; FBcc.L (32-bit displacement): forward (positive) and backward (negative) branches.
+FLSTUB	macro	; pred
+fl_\1:
+	fmove.l	d0,fpsr
+	moveq	#0,d0
+	moveq	#0,d2
+	move.w	#$15,ccr
+	dc.w	$f2c0+\1		; FBcc.L forward
+	dc.l	fl_\1_ft-*
+	dc.w	$42c2			; untaken: move ccr,d2
+	bra.s	fl_\1_fd
+fl_\1_ft:
+	dc.w	$42c2			; taken: move ccr,d2
+	moveq	#1,d0
+fl_\1_fd:
+	fmove.l	fpsr,d1
+	bra.s	fl_\1_bgo
+fl_\1_bt:
+	dc.w	$42c3			; taken: move ccr,d3
+	bset	#1,d0
+	bra.s	fl_\1_bd
+fl_\1_bgo:
+	moveq	#0,d3
+	move.w	#$0a,ccr
+	dc.w	$f2c0+\1		; FBcc.L backward (negative disp)
+	dc.l	fl_\1_bt-*
+	dc.w	$42c3			; untaken: move ccr,d3
+fl_\1_bd:
+	fmove.l	fpsr,d4
+	lsl.w	#8,d2
+	or.w	d3,d2
+	rts
+	endm
+
+	FLSTUB	$00
+	FLSTUB	$01
+	FLSTUB	$02
+	FLSTUB	$04
+	FLSTUB	$07
+	FLSTUB	$08
+	FLSTUB	$0e
+	FLSTUB	$0f
+	FLSTUB	$12
+	FLSTUB	$17
+	FLSTUB	$18
+
+; ULONG fpu_fbcc_long_run(ULONG idx, ULONG fpsr_in, ULONG *fpsr_out, ULONG *ccr_out)
+_fpu_fbcc_long_run:
+	movem.l	d2-d4,-(sp)
+	move.l	16(sp),d0		; idx (0..10)
+	lsl.l	#2,d0
+	lea	fl_tab(pc),a0
+	move.l	(a0,d0.l),a0
+	move.l	20(sp),d0		; fpsr_in
+	fmove.l	#0,fpcr
+	jsr	(a0)
+	move.l	24(sp),a1		; fpsr_out[2]
+	move.l	d1,(a1)
+	move.l	d4,4(a1)
+	move.l	28(sp),a1		; ccr_out
+	and.l	#$ffff,d2
+	move.l	d2,(a1)
+	fmove.l	#0,fpsr
+	movem.l	(sp)+,d2-d4
+	rts
+
+fl_tab:
+	dc.l	fl_$00, fl_$01, fl_$02, fl_$04, fl_$07, fl_$08
+	dc.l	fl_$0e, fl_$0f, fl_$12, fl_$17, fl_$18
+
+; ULONG fpu_fbcc_long_loop(void): backward FBOGT.L countdown from 10 to 0
+_fpu_fbcc_long_loop:
+	fmove.l	#0,fpcr
+	fmove.l	#0,fpsr
+	fmove.l	#10,fp0
+	fmove.l	#1,fp1
+	moveq	#0,d0
+.fll:	addq.l	#1,d0
+	fsub.x	fp1,fp0
+	dc.w	$f2c2			; fbogt.l .fll (negative 32-bit disp)
+	dc.l	.fll-*
+	fmove.l	#0,fpsr
+	rts
+
+; ---------------------------------------------------------------- exc_ea_read_order
+; LONG fpu_ea_order_a(const void *addr): OPERR enabled (none raised), FMOVE.B (A0),FP0
+_fpu_ea_order_a:
+	move.l	4(sp),a0
+	fmove.l	#$2000,fpcr
+	bsr.s	ea_read_a
+	fmove.l	#0,fpcr
+	fmove.l	fp0,d0
+	fmove.l	#0,fpsr
+	rts
+ea_read_a:
+	fmove.b	(a0),fp0
+	rts
+
+; void fpu_ea_order_b(const void *addr): DZ pending (6888x), then FMOVE.B (A0),FP0
+_fpu_ea_order_b:
+	move.l	4(sp),a0
+	bsr.s	ea_pend_b
+	bsr.s	ea_read_b
+	fmove.l	#0,fpcr
+	fmove.l	#0,fpsr
+	rts
+ea_pend_b:
+	fmove.l	#$0400,fpcr		; DZ enabled
+	fmove.l	#1,fp1
+	fdiv.l	#0,fp1			; pending DZ
+	rts
+ea_read_b:
+	fmove.b	(a0),fp0
+	rts
+
+; Vector 50 handler for exc_ea_read_order Subcheck B:
+; reads CIA-B ICR BEFORE FSAVE clears pending DZ and RTE retries FMOVE.B (A0),FP0.
+_fpu_ea_order_v50:
+	move.b	$bfdd00,_fpu_ea_order_icr
+	move.l	a0,-(sp)
+	lea	fbuf1_end,a0
+	fsave	-(a0)
+	move.l	(sp)+,a0
+	fmove.l	#0,fpcr
+	addq.l	#1,_fpu_ea_order_cnt
+	rte
+
+; ---------------------------------------------------------------- trap060_an_commit_rollback
+_fpu_060_trap_v:
+	move.l	a0,_fpu_060_trap_a0
+	move.l	_fpu_060_oldvec,-(sp)
+	rts
+
+_fpu_060_mid55:
+	fmove.l	#0,fpcr
+	fmove.l	#1,fp0
+	fmove.l	#0,fpsr
+	lea	d_denx,a0
+	fadd.x	(a0)+,fp0		; mid-instruction vec 55: A0 stays d_denx+12
+	rts
+
+_fpu_060_unimp11:
+	fmove.l	#0,fpcr
+	fmove.l	#1,fp0
+	fmove.l	#0,fpsr
+	lea	d_none,a0
+	fsin.x	(a0)+,fp0		; unimp vec 11: A0 rolled back to d_none
+	rts
+
+_fpu_060_pre50:
+	fmove.l	#0,fpsr
+	fmove.l	#$0400,fpcr		; DZ enabled
+	fmove.l	#1,fp1
+	fdiv.l	#0,fp1			; pending DZ
+	lea	d_none,a0
+	fmove.x	(a0)+,fp0		; pre-instruction vec 50: A0 rolled back to d_none
+	rts
+
+; ---------------------------------------------------------------- jit_fpcr_guard
+; Vector 49 (INEX2) handler during jit_fpcr_guard: FSAVE clears pending INEX2
+; without disturbing FP0-FP7/FPCR/FPSR, then RTE resumes.
+_fpu_guard_v49:
+	move.l	a0,-(sp)
+	lea	fbuf1_end,a0
+	fsave	-(a0)
+	move.l	(sp)+,a0
+	addq.l	#1,_fpu_guard_inex_cnt
+	rte
+
+; 28-byte output at (a0): FP0 (1/3), FP1 (sqrt(2)), FPSR
+GUARD_CALC_BODY macro
+	fmove.l	#0,fpsr
+	fmove.l	#1,fp0
+	fdiv.l	#3,fp0
+	fmove.l	#2,fp1
+	fsqrt.x	fp1,fp1
+	fmove.l	fpsr,24(a0)
+	fmovem.x fp0,(a0)
+	fmovem.x fp1,12(a0)
+	endm
+
+_fpu_guard_calc:
+	GUARD_CALC_BODY
+	rts
+
+gcopy_0: GUARD_CALC_BODY
+	rts
+gcopy_1: GUARD_CALC_BODY
+	rts
+gcopy_2: GUARD_CALC_BODY
+	rts
+gcopy_3: GUARD_CALC_BODY
+	rts
+gcopy_4: GUARD_CALC_BODY
+	rts
+
+_fpu_guard_bra_target:
+	GUARD_CALC_BODY
+	rts
+
+_fpu_guard_bra_src:
+	fmove.l	d0,fpcr
+_fpu_guard_bra_jump:
+	bra.w	_fpu_guard_bra_target
+
+; FPU-only DBRA self-loop: x = x / 6 + 1 (30 iters -> 6/5, distinct in X/S/SZ/D)
+; 16-byte output at (a0): FP2 (12B), FPSR (4B)
+_fpu_guard_loop:
+	fmove.l	#0,fpsr
+	fmove.l	#1,fp2
+	fmove.l	#6,fp3
+	fmove.l	#1,fp4
+	move.w	#29,d1
+.glp:	fdiv.x	fp3,fp2
+	fadd.x	fp4,fp2
+	dbra	d1,.glp
+	fmove.l	fpsr,12(a0)
+	fmovem.x fp2,(a0)
+	rts
+
+; Mid-block null FRESTORE (A1) inside a $0040-entered block: resets FPCR to 0,
+; so 1/3 immediately after must be extended precision, not single.
+; 20-byte output at (a0): FP0 (12B), FPCR (4B), FPSR (4B)
+g_null_sub:
+	frestore (a1)
+	fmove.l	#0,fpsr
+	fmove.l	#1,fp0
+	fdiv.l	#3,fp0
+	fmove.l	fpsr,16(a0)
+	fmovem.x fp0,(a0)
+	fmove.l	fpcr,12(a0)
+	rts
+
+; void fpu_guard_call(ULONG fpcr_val, void (*fn)(void), ULONG *out)
+_fpu_guard_call:
+	movem.l	a2-a3,-(sp)
+	move.l	12(sp),d0
+	move.l	16(sp),a3
+	move.l	20(sp),a0
+	fmove.l	d0,fpcr
+	jsr	(a3)
+	fmove.l	#0,fpcr
+	fmove.l	#0,fpsr
+	movem.l	(sp)+,a2-a3
+	rts
+
+; void fpu_guard_call_bra(ULONG d0_fpcr, void (*fn)(void), ULONG *out)
+_fpu_guard_call_bra:
+	movem.l	a2-a3,-(sp)
+	move.l	12(sp),d0
+	move.l	16(sp),a3
+	move.l	20(sp),a0
+	fmove.l	#0,fpcr
+	jsr	(a3)
+	fmove.l	#0,fpcr
+	fmove.l	#0,fpsr
+	movem.l	(sp)+,a2-a3
+	rts
+
+; void fpu_guard_call_null(ULONG *out)
+_fpu_guard_call_null:
+	movem.l	a2-a3,-(sp)
+	move.l	12(sp),a0
+	lea	nullframe,a1
+	lea	g_null_sub(pc),a3
+	fmove.l	#$0040,fpcr
+	jsr	(a3)
+	fmove.l	#0,fpcr
+	fmove.l	#0,fpsr
+	movem.l	(sp)+,a2-a3
+	rts
+
+; void fpu_guard_inline(ULONG *out): 6 inline FPCR switches x 28 bytes = 168 bytes
+_fpu_guard_inline:
+	move.l	4(sp),a0
+	fmove.l	#$0040,fpcr
+	GUARD_CALC_BODY
+	lea	28(a0),a0
+	fmove.l	#$0050,fpcr
+	GUARD_CALC_BODY
+	lea	28(a0),a0
+	fmove.l	#$0080,fpcr
+	GUARD_CALC_BODY
+	lea	28(a0),a0
+	fmove.l	#$1000,fpcr
+	GUARD_CALC_BODY
+	lea	28(a0),a0
+	fmove.l	#$0200,fpcr
+	GUARD_CALC_BODY
+	lea	28(a0),a0
+	fmove.l	#$0000,fpcr
+	GUARD_CALC_BODY
+	fmove.l	#0,fpcr
+	fmove.l	#0,fpsr
+	rts
+
+; ---------------------------------------------------------------- fpu_ea_modes
+; void fpu_ea_modes_run(ULONG out[25])
+_fpu_ea_modes_run:
+	movem.l	d2-d4/a2-a3,-(sp)
+	move.l	24(sp),a1		; out
+	fmove.l	#0,fpcr
+	fmove.l	#0,fpsr
+
+	; 1. -(A7) / (A7)+ with .B must adjust A7 by 2, not 1
+	; Save SP in a3 so even a buggy emulator that steps SP by 1 returns cleanly.
+	move.l	sp,a3
+	fmove.l	#42,fp0
+	move.l	sp,d2
+	fmove.b	fp0,-(sp)
+	move.l	d2,d3
+	sub.l	sp,d3
+	move.l	d3,(a1)+		; out[0]: push delta (2)
+	moveq	#0,d3
+	move.b	(sp),d3
+	move.l	d3,(a1)+		; out[1]: pushed byte (42)
+	move.l	sp,d2
+	fmove.b	(sp)+,fp1
+	move.l	sp,d3
+	sub.l	d2,d3
+	move.l	a3,sp
+	move.l	d3,(a1)+		; out[2]: pop delta (2)
+	fmove.l	fp1,(a1)+		; out[3]: popped value (42)
+
+	; 2. (A2)+ / -(A2) step sizes across .B .W .L .S .D .X
+	; Poison ea_scratch on every call so a dropped store is caught even hot.
+	move.l	#$55555555,d4
+	lea	ea_scratch,a2
+	move.l	d4,(a2)+
+	move.l	d4,(a2)+
+	move.l	d4,(a2)+
+	move.l	d4,(a2)+
+	; .B (+1 / -1)
+	lea	ea_src_b,a2
+	move.l	a2,d2
+	fmove.b	(a2)+,fp0
+	sub.l	d2,a2
+	move.l	a2,d3
+	swap	d3
+	lea	ea_scratch+16,a2
+	move.l	a2,d2
+	fmove.b	fp0,-(a2)
+	sub.l	a2,d2
+	move.w	d2,d3
+	move.l	d3,(a1)+		; out[4]: $00010001
+	fmove.l	fp0,d4
+	lsl.l	#8,d4
+	move.b	(a2),d4
+	move.l	d4,(a1)+		; out[5]: (7<<8)|7
+
+	; .W (+2 / -2)
+	lea	ea_src_w,a2
+	move.l	a2,d2
+	fmove.w	(a2)+,fp0
+	sub.l	d2,a2
+	move.l	a2,d3
+	swap	d3
+	lea	ea_scratch+16,a2
+	move.l	a2,d2
+	fmove.w	fp0,-(a2)
+	sub.l	a2,d2
+	move.w	d2,d3
+	move.l	d3,(a1)+		; out[6]: $00020002
+	move.w	(a2),d4
+	ext.l	d4
+	move.l	d4,(a1)+		; out[7]: -1234
+
+	; .L (+4 / -4)
+	lea	ea_src_l,a2
+	move.l	a2,d2
+	fmove.l	(a2)+,fp0
+	sub.l	d2,a2
+	move.l	a2,d3
+	swap	d3
+	lea	ea_scratch+16,a2
+	move.l	a2,d2
+	fmove.l	fp0,-(a2)
+	sub.l	a2,d2
+	move.w	d2,d3
+	move.l	d3,(a1)+		; out[8]: $00040004
+	move.l	(a2),(a1)+		; out[9]: 123456
+
+	; .S (+4 / -4)
+	lea	ea_src_s,a2
+	move.l	a2,d2
+	fmove.s	(a2)+,fp0
+	sub.l	d2,a2
+	move.l	a2,d3
+	swap	d3
+	lea	ea_scratch+16,a2
+	move.l	a2,d2
+	fmove.s	fp0,-(a2)
+	sub.l	a2,d2
+	move.w	d2,d3
+	move.l	d3,(a1)+		; out[10]: $00040004
+	move.l	(a2),(a1)+		; out[11]: $3fc00000 (1.5f)
+
+	; .D (+8 / -8)
+	lea	ea_src_d,a2
+	move.l	a2,d2
+	fmove.d	(a2)+,fp0
+	sub.l	d2,a2
+	move.l	a2,d3
+	swap	d3
+	lea	ea_scratch+16,a2
+	move.l	a2,d2
+	fmove.d	fp0,-(a2)
+	sub.l	a2,d2
+	move.w	d2,d3
+	move.l	d3,(a1)+		; out[12]: $00080008
+	move.l	(a2),(a1)+		; out[13]: $c00a0000 (-3.25)
+	move.l	4(a2),(a1)+		; out[14]: $00000000
+
+	; .X (+12 / -12)
+	lea	ea_src_x,a2
+	move.l	a2,d2
+	fmove.x	(a2)+,fp0
+	sub.l	d2,a2
+	move.l	a2,d3
+	swap	d3
+	lea	ea_scratch+16,a2
+	move.l	a2,d2
+	fmove.x	fp0,-(a2)
+	sub.l	a2,d2
+	move.w	d2,d3
+	move.l	d3,(a1)+		; out[15]: $000c000c
+	move.l	(a2),d4
+	and.l	#$ffff0000,d4
+	move.l	d4,(a1)+		; out[16]: $3fff0000 (1.5x)
+	move.l	4(a2),(a1)+		; out[17]: $c0000000
+	move.l	8(a2),(a1)+		; out[18]: $00000000
+
+	; 3. d16(An) +/-, d8(An,Xn) +/-, d16(PC), #imm.B
+	lea	ea_disp_mid,a2
+	fmove.l	16(a2),fp0
+	fmove.l	fp0,(a1)+		; out[19]: 111
+	fmove.l	-16(a2),fp0
+	fmove.l	fp0,(a1)+		; out[20]: -222
+	moveq	#8,d2
+	fmove.l	4(a2,d2.l),fp0
+	fmove.l	fp0,(a1)+		; out[21]: 333
+	moveq	#-4,d2
+	fmove.l	-8(a2,d2.w),fp0
+	fmove.l	fp0,(a1)+		; out[22]: -444
+	fmove.l	ea_pc_val(pc),fp0
+	fmove.l	fp0,(a1)+		; out[23]: 555
+	fmove.b	#-5,fp0
+	fmove.l	fp0,(a1)+		; out[24]: -5
+
+	fmove.l	#0,fpsr
+	movem.l	(sp)+,d2-d4/a2-a3
+	rts
+ea_pc_val:	dc.l	555
+
+; Illegal FMOVE.X FP0,#imm (run under amt_try): vector 11 on all FPUs
+_fpu_ea_illegal_imm:
+	fmove.l	#0,fpcr
+	fmove.l	#1,fp0
+_fpu_ea_illegal_imm_insn:
+	dc.w	$f23c,$6800,$3fff,0,$8000,0,0,0
+	rts
+
+; ---------------------------------------------------------------- fnop_fpiar
+_fpu_fnop_fpiar_quiet:
+	fmove.l	#0,fpcr
+	fmove.l	#0,fpsr
+	fmove.l	#$00c0ffee,fpiar
+	fnop
+	fmove.l	fpiar,d0
+	rts
+
+_fpu_fnop_fpiar_pend:
+	fmove.l	#0,fpsr
+	fmove.l	#$0400,fpcr
+	fmove.l	#1,fp1
+_fpu_fnop_fpiar_div:
+	fdiv.l	#0,fp1
+_fpu_fnop_fpiar_fnop:
+	fnop
+	rts
+
+_fpu_fbcc_fpiar_quiet:
+	fmove.l	#0,fpcr
+	fmove.l	#0,fpsr
+	fmove.l	#$00c0ffee,fpiar
+_fpu_fbcc_fpiar_qinsn:
+	dc.w	$f281,2			; fbeq.w *+4 (not taken, Z=0)
+	nop
+	fmove.l	fpiar,d0
+	rts
+
+_fpu_fbcc_fpiar_pend:
+	fmove.l	#0,fpsr
+	fmove.l	#$0400,fpcr
+	fmove.l	#1,fp1
+_fpu_fbcc_fpiar_pdiv:
+	fdiv.l	#0,fp1
+_fpu_fbcc_fpiar_pinsn:
+	dc.w	$f281,2			; fbeq.w *+4
+	nop
+	rts
 
 	section	.data,data
 	cnop	0,4
@@ -488,15 +1188,35 @@ nullframe:	dc.l	0,0,0
 zero12:		dc.l	0,0,0
 _fpu_bad_frame:	dc.l	$5a5a5a5a,0,0,0
 		ds.b	256
+_fpu_bad_oldv14: dc.l	0
+_fpu_bad_a0:	dc.l	0
 _fpu_pred_fpsr:	dc.l	0
 _fpu_trap_idx:	dc.l	0
 _fpu_exc_idx:	dc.l	0
 _fpu_const_buf:	dc.l	$40000000		; 2.0 (single)
+_fpu_ea_order_icr: dc.b	0,0,0,0
+_fpu_ea_order_cnt: dc.l	0
+_fpu_060_oldvec: dc.l	0
+_fpu_060_trap_a0: dc.l	0
+_fpu_guard_inex_cnt: dc.l 0
+_fpu_guard_copies:
+		dc.l	gcopy_0, gcopy_1, gcopy_2, gcopy_3, gcopy_4
+
+ea_src_b:	dc.b	7,0
+ea_src_w:	dc.w	-1234
+ea_src_l:	dc.l	123456
+ea_src_s:	dc.l	$3fc00000		; 1.5f
+ea_src_d:	dc.l	$c00a0000,$00000000	; -3.25
+ea_src_x:	dc.l	$3fff0000,$c0000000,0	; 1.5x
+ea_disp_base:	dc.l	-222,-444,0,0
+ea_disp_mid:	dc.l	0,0,0,333,111
 
 ; data for the trap entries
+_fpu_d_none:
 d_none:		dc.l	$3fff0000,$80000000,0		; 1.0 extended
 d_packed:	dc.l	$00000001,0,0			; packed 1.0
 		ds.b	16
+_fpu_d_denx:
 d_denx:		dc.l	$00000000,0,1			; extended denormal
 d_dens:		dc.l	$00000001			; single denormal
 d_unnx:		dc.l	$3fff0000,$40000000,0		; unnormal 0.5
@@ -565,6 +1285,7 @@ e_bsun:		dc.l	$3fff0000,$80000000,0, $3fff0000,$80000000,0
 e_inex1:	dc.l	$3fff0000,$80000000,0, $3fff0000,$80000000,0
 		dc.l	$40010001,0,0						; packed 1E-1
 e_operr_int:	dc.l	$3fff0000,$80000000,0, $7fff0000,0,0			; (long) +inf
+e_operr_int_mem: dc.l	$3fff0000,$80000000,0, $7fff0000,0,0, 0			; (long) +inf -> (a0)
 
 _fpu_n_exc:	dc.l	(_fpu_exc_tab_end-_fpu_exc_tab)/24
 _fpu_exc_tab:
@@ -577,6 +1298,7 @@ _fpu_exc_tab:
 	XENT	bsun,48,$8000,$8000,15,e_bsun
 	XENT	inex1,49,$0100,$0100,3,e_inex1
 	XENT	operr_int,52,$2000,$2000,$8003,e_operr_int	; EXC_MID_6888X: move-out uses format 9
+	XENT	operr_int_mem,52,$2000,$2000,$c003,e_operr_int_mem ; EXC_MID_6888X|EXC_MEM_EA
 	XENT	ovfl_dis,53,$0000,$1000,12,e_ovfl
 	XENT	unfl_dis,51,$0000,$0800,12,e_unfl
 _fpu_exc_tab_end:
@@ -632,6 +1354,7 @@ xn_snan:	dc.b	"exc_snan",0
 xn_bsun:	dc.b	"exc_bsun",0
 xn_inex1:	dc.b	"exc_inex1",0
 xn_operr_int:	dc.b	"exc_operr_int",0
+xn_operr_int_mem: dc.b	"exc_operr_int_mem",0
 xn_ovfl_dis:	dc.b	"exc_ovfl_disabled_4060",0
 xn_unfl_dis:	dc.b	"exc_unfl_disabled_4060",0
 
@@ -640,4 +1363,5 @@ xn_unfl_dis:	dc.b	"exc_unfl_disabled_4060",0
 fbuf1:		ds.b	256
 fbuf1_end:
 fbuf2:		ds.b	256
+ea_scratch:	ds.b	32
 _fpu_dyn_buf:	ds.b	320
