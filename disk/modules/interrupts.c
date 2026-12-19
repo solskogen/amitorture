@@ -44,6 +44,8 @@ UWORD ir_win(int turns);
 extern volatile UWORD ir_win_n;
 extern char ir_after_stop2000[], ir_after_stop2100[], ir_after_movesr[], ir_after_andisr[];
 extern char ir_after_ccr[];
+extern void (*const ir_sr_stubs[6][3])(void);
+extern char *const ir_sr_after[6][3];
 extern char ir_chain_start[], ir_chain_end[], ir_chain_t1[], ir_chain_t2[], ir_chain_t3[];
 extern char ir_movem_start[], ir_movem_end[], ir_movem_t1[], ir_movem_t2[];
 extern struct ir_ent ir_log[64];
@@ -746,6 +748,101 @@ static void lower_tests(void)
         amt_case_close();
     }
     env_end();
+}
+
+static void (*hot_sr_fn)(void);
+static ULONG hot_sr_after;
+static UWORD hot_sr_lvl, hot_sr_want_ssr, hot_sr_want_sr;
+
+static ULONG hot_sr_step(ULONG iter)
+{
+    struct ir_ent *e = ir_log;
+    int n;
+    (void)iter;
+    log_reset();
+    hot_sr_fn();
+    n = nentries();
+    if (n != 1)
+        return 0x10000000UL | (ULONG)(n & 0xff);
+    if (e->tag != hot_sr_lvl)
+        return 0x20000000UL | e->tag;
+    if (e->spc != hot_sr_after)
+        return 0x30000000UL | ((e->spc - hot_sr_after) & 0x0fffffffUL);
+    if (e->ssr != hot_sr_want_ssr)
+        return 0x40000000UL | e->ssr;
+    if ((e->sr & 0xff00) != hot_sr_want_sr)
+        return 0x50000000UL | e->sr;
+    return 0;
+}
+
+static void lower_hot_tests(void)
+{
+    static const char *const opname[3] = { "MOVE #imm,SR", "ANDI #imm,SR", "EORI #imm,SR" };
+    ULONG reps = amt_hot_reps(), first = 0, bad = 0;
+    long r = -1;
+    int l, op, bad_l = 0, bad_op = 0;
+    UBYTE tested = 0;
+
+    for (l = 1; l <= 6 && r < 0; l++) {
+        UWORD b = lvl_bit[l];
+        if (stuck & b)
+            continue;
+        tested |= (UBYTE)(1u << l);
+        for (op = 0; op < 3 && r < 0; op++) {
+            hot_sr_fn = ir_sr_stubs[l - 1][op];
+            hot_sr_after = (ULONG)ir_sr_after[l - 1][op];
+            hot_sr_lvl = (UWORD)l;
+            hot_sr_want_ssr = (UWORD)(0x2000 | ((l - 1) << 8));
+            hot_sr_want_sr = (UWORD)(0x2000 | (l << 8));
+            env();
+            wait_window();
+            amt_set_sr(0x2700);
+            CREG(R_INTENA) = 0x8000 | b;
+            r = amt_hot_checked(hot_sr_step, reps, &first, &bad);
+            if (r >= 0) {
+                bad_l = l;
+                bad_op = op;
+            }
+            env_end();
+        }
+    }
+    if (r < 0) {
+        amt_case_open("sr_lower_hot_all_levels", AMT_ST_PASS);
+        json_obj("ctx");
+        json_hexn("levels_mask", tested, 2);
+        json_int("reps", (long)reps);
+        json_obj_end();
+        amt_case_close();
+    } else if (!late_stuck("sr_lower_hot_all_levels")) {
+        struct ir_ent *e = ir_log;
+        amt_case_open("sr_lower_hot_all_levels", AMT_ST_FAIL);
+        json_obj("expect");
+        json_int("entries", 1);
+        json_int("level", bad_l);
+        json_hexn("spc", (ULONG)ir_sr_after[bad_l - 1][bad_op], 8);
+        json_hexn("ssr", 0x2000 | ((bad_l - 1) << 8), 4);
+        json_hexn("sr_hi", 0x2000 | (bad_l << 8), 4);
+        json_obj_end();
+        json_obj("got");
+        json_int("iteration", r);
+        json_hex("code", bad);
+        json_int("entries", nentries());
+        if (nentries() >= 1)
+            json_int("spc_minus_expected", (long)(e->spc - (ULONG)ir_sr_after[bad_l - 1][bad_op]));
+        dump_log("log");
+        json_obj_end();
+        json_obj("in");
+        json_str("op", opname[bad_op]);
+        json_int("level", bad_l);
+        json_hexn("intreq_bit", lvl_bit[bad_l], 4);
+        json_int("reps", (long)reps);
+        json_obj_end();
+        json_str("why", "hot-loop SR lowering (MOVE/ANDI/EORI #imm,SR from mask 7 to level-1 across "
+                 "levels 1-6): raising SR to $2700 must fire no spurious IRQ, and lowering SR must "
+                 "take the pending IRQ at the exact next-instruction boundary on every iteration "
+                 "(including JIT-compiled iterations)");
+        amt_case_close();
+    }
 }
 
 /* ------------------------------------------------------------ registers */
@@ -1760,6 +1857,7 @@ static void body(void)
     window_test();
     prio_tests();
     lower_tests();
+    lower_hot_tests();
     reg_tests();
     cia_irq_tests();
     stop_tests();

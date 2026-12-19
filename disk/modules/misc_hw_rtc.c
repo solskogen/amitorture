@@ -680,7 +680,7 @@ static void t_hold(void)
 /* MSM6242B: BUSY (CD bit 1) is 1 while the counters carry, once a second */
 static void t_busy(void)
 {
-    ULONG t0 = amt_ticks(), lim = mh_cck_ms(1200), n = 0, busy = 0;
+    ULONG t0 = amt_ticks(), lim = mh_cck_ms(1200), n = 0, busy = 0, clear = 0;
     if (!sv.running) {
         amt_case("rtc_busy", AMT_ST_UNTESTABLE, "clock not counting (see rtc_counting)");
         return;
@@ -689,19 +689,24 @@ static void t_busy(void)
     while (amt_ticks() - t0 < lim) {
         if (rr(13) & CD_BUSY)
             busy++;
+        else
+            clear++;
         n++;
     }
-    if (busy)
+    if (clear > 0 && busy > 0 && busy < n / 2)
         amt_case("rtc_busy", AMT_ST_PASS, 0);
     else {
         amt_case_open("rtc_busy", AMT_ST_FAIL);
         json_obj("expect");
-        json_str("busy_samples", ">0 in 1.2 s");
+        json_str("busy_samples", ">0 and < polls/2 (with clear > 0) in 1.2 s");
         json_obj_end();
         json_obj("got");
         json_int("busy_samples", (long)busy);
+        json_int("clear_samples", (long)clear);
         json_obj_end();
-        json_str("why", "the running MSM6242B did not assert BUSY during a full 1 Hz carry period");
+        json_str("why", !busy
+                 ? "the running MSM6242B did not assert BUSY during a full 1 Hz carry period"
+                 : "MSM6242B BUSY stayed asserted too long (stuck high instead of pulsing briefly at the 1 Hz carry)");
         json_obj("timing");
         json_int("polls", (long)n);
         json_obj_end();
@@ -864,6 +869,44 @@ static void t_stop(void)
               0);
 }
 
+/* MSM6242B: CF_STOP alone (without CF_REST) stops seconds counting and
+ * preserves the counter value */
+static void t_msm_cf_stop_only(void)
+{
+    UBYTE a[NDIG], b[NDIG];
+    struct rt ta, tb;
+    int i, same_ab = 1, resumed;
+    if (!sv.running) {
+        amt_case("rtc_cf_stop_only", AMT_ST_UNTESTABLE, "clock not counting (see rtc_counting)");
+        return;
+    }
+    if (!wait_edge(2500)) {
+        case_edge_timeout("rtc_cf_stop_only", "no second edge within 2.5 s before setting CF_STOP");
+        return;
+    }
+    rw(15, (UBYTE)((cur24 ? CF_24H : 0) | CF_STOP));
+    rd_digits_raw(a);
+    mh_wait_ms(1500);
+    rd_digits_raw(b);
+    for (i = 0; i < NDIG; i++)
+        if (a[i] != b[i])
+            same_ab = 0;
+    rw(15, (UBYTE)(cur24 ? CF_24H : 0));
+    resumed = wait_edge(2500);
+    if (same_ab && resumed) {
+        amt_case("rtc_cf_stop_only", AMT_ST_PASS, 0);
+        return;
+    }
+    if (!same_ab) {
+        decode(a, cur24, 0, &ta);
+        decode(b, cur24, 0, &tb);
+        case_time("rtc_cf_stop_only", 0, &ta, &tb, b,
+                  "MSM6242B CF_STOP without CF_REST did not stop counting and preserve the counters for 1.5 s", 0);
+    } else {
+        case_edge_timeout("rtc_cf_stop_only", "clearing CF_STOP did not resume counting within 2.5 s");
+    }
+}
+
 static const struct rt T_A = { 42, 37, 13, 14, 7, 95, 5, 3 };
 
 static void t_write_readback(void)
@@ -926,12 +969,21 @@ static void t_rollovers(void)
     roll("rtc_roll_feb29_leap", &t, 0, "leap year: Feb 29 -> Mar 1");
     t.d = 28; t.y = 23; t.leap = 3;
     roll("rtc_roll_feb28_common", &t, 0, "common year (MSM: year 23; RP5C01: leap counter 3): Feb 28 -> Mar 1");
-    t.d = 31; t.mo = 12; t.y = 99; t.leap = 3;
+    if (chip == CHIP_RIC) {
+        t.h = 23; t.mi = 59; t.s = 59; t.d = 28; t.mo = 2; t.y = 24; t.w = 3; t.leap = 3;
+        roll("rtc_roll_feb28_leap_mismatch_common", &t, 0,
+             "RP5C01 uses the mode-01 leap counter, not year % 4: year 24 with leap=3 must roll Feb 28 -> Mar 1");
+        t.h = 23; t.mi = 59; t.s = 59; t.d = 28; t.mo = 2; t.y = 1; t.w = 3; t.leap = 0;
+        roll("rtc_roll_feb28_leap_mismatch_leap", &t, 0,
+             "RP5C01 uses the mode-01 leap counter, not year % 4: year 01 with leap=0 must roll Feb 28 -> Feb 29");
+    }
+    t.h = 23; t.mi = 59; t.s = 59; t.d = 31; t.mo = 12; t.y = 99; t.w = 3; t.leap = 3;
     roll("rtc_roll_year", &t, 0, "Dec 31 23:59:59 of year 99 -> year 00 Jan 1 (RP5C01: leap counter 3 -> 0)");
 
     /* 12-hour mode */
     if (!wr_ok) {
         amt_case("rtc_12h_readback", AMT_ST_UNTESTABLE, "depends on rtc_write_readback, which failed: the counters did not take the written time");
+        amt_case("rtc_12h_h10_first", AMT_ST_UNTESTABLE, "depends on rtc_write_readback, which failed: the counters did not take the written time");
     } else {
         struct rt got;
         UBYTE e[NDIG];
@@ -949,6 +1001,49 @@ static void t_rollovers(void)
         decode(g, 0, t.leap, &got);
         case_time("rtc_12h_readback", ok, &t, &got, g,
                   "15:37:42 written in 12-hour mode as 3 PM (H10 = PM bit | 0, H1 = 3) did not read back", 0);
+
+        /* 12-hour reverse write order: H10 before H1 across AM/PM & 12/1 transitions */
+        {
+            static const UBYTE seq[] = { 9, 12, 21, 10, 0, 1, 12, 13, 0, 23, 11, 12, 1 };
+            int bad = -1;
+            UBYTE exp_h10 = 0, exp_h1 = 0, got_h10 = 0, got_h1 = 0;
+            t = T_A;
+            t.h = seq[0];
+            write_time(&t);
+            for (i = 1; i < (int)sizeof(seq); i++) {
+                t.h = seq[i];
+                encode(&t, 0, e);
+                rw(ix[H10], e[H10]);
+                rw(ix[H1], e[H1]);
+                read_digits(g);
+                if (g[H10] != e[H10] || g[H1] != e[H1]) {
+                    bad = i;
+                    exp_h10 = e[H10]; exp_h1 = e[H1];
+                    got_h10 = g[H10]; got_h1 = g[H1];
+                    break;
+                }
+            }
+            if (bad < 0)
+                amt_case("rtc_12h_h10_first", AMT_ST_PASS, 0);
+            else {
+                amt_case_open("rtc_12h_h10_first", AMT_ST_FAIL);
+                json_obj("expect");
+                json_hexn("h10", exp_h10, 1);
+                json_hexn("h1", exp_h1, 1);
+                json_obj_end();
+                json_obj("got");
+                json_hexn("h10", got_h10, 1);
+                json_hexn("h1", got_h1, 1);
+                json_obj_end();
+                json_obj("in");
+                json_int("from_hour24", seq[bad - 1]);
+                json_int("to_hour24", seq[bad]);
+                json_obj_end();
+                json_str("why", "writing H10 before H1 in 12-hour mode must not clamp or corrupt the "
+                         "hour/AM-PM state across transient digit combinations");
+                amt_case_close();
+            }
+        }
     }
     t = T_A;
     t.h = 11; t.mi = 59; t.s = 59;
@@ -957,8 +1052,196 @@ static void t_rollovers(void)
          : "12-hour mode: 11:59:59 AM -> 12:00:00 PM (H10 = PM|1, H1 = 2)");
     t.h = 23; t.d = 14;
     roll("rtc_roll_12h_midnight", &t, 1, "12-hour mode: 11:59:59 PM -> 12:00:00 AM of the next day");
+    /* 12:59:59 AM -> 01:00:00 AM and 12:59:59 PM -> 01:00:00 PM */
+    if (!wr_ok) {
+        amt_case("rtc_roll_12h_one", AMT_ST_UNTESTABLE, "depends on rtc_write_readback, which failed: the counters did not take the written time");
+    } else {
+        int pm, failed = 0;
+        for (pm = 0; pm < 2 && !failed; pm++) {
+            struct rt e, got;
+            int edge;
+            t = T_A;
+            t.h = pm ? 12 : 0; t.mi = 59; t.s = 59;
+            e = t;
+            add_secs(&e, 1);
+            clk_stop();
+            set24(0);
+            write_time(&t);
+            clk_start();
+            edge = wait_edge(2500);
+            read_time(&got, g);
+            clk_stop();
+            if (!edge) {
+                case_edge_timeout("rtc_roll_12h_one", "no carry within 2.5 s after starting 12:59:59");
+                failed = 1;
+            } else if (!same(&got, &e, chip == CHIP_RIC)) {
+                case_time("rtc_roll_12h_one", 0, &e, &got, g,
+                          pm ? "12-hour mode: 12:59:59 PM must roll to 01:00:00 PM (same day)"
+                             : "12-hour mode: 12:59:59 AM must roll to 01:00:00 AM (same day)",
+                          fmt_time(&t));
+                failed = 1;
+            }
+        }
+        if (!failed)
+            amt_case("rtc_roll_12h_one", AMT_ST_PASS, 0);
+    }
     clk_stop();
     set24(1);
+}
+
+/* MSM6242B: writes while HOLD=1.
+ * 1) Writing weekday across a 1 s boundary: weekday survives AND deferred carry applies on HOLD=0.
+ * 2) Writing S1 while HOLD=1 (no carry): written S1 sticks on HOLD=0. */
+static void t_msm_hold_write(void)
+{
+    struct rt t = T_A;
+    UBYTE g[NDIG], s_mid, w_mid, s_after, w_after, s2_held, s2_after;
+    ULONG e0, e1;
+    int ok1, ok2;
+    if (!wr_ok) {
+        amt_case("rtc_hold_write", AMT_ST_UNTESTABLE, "depends on rtc_write_readback, which failed: the counters did not take the written time");
+        return;
+    }
+    t.s = 10; t.w = 5;
+    clk_stop();
+    if (cur24 != 1)
+        set24(1);
+    write_time(&t);
+    clk_start();
+    if (!wait_edge(2500)) {
+        clk_stop();
+        case_edge_timeout("rtc_hold_write", "no initial second edge within 2.5 s");
+        return;
+    }
+    /* s is now 11, w is 5 */
+    e0 = amt_ticks();
+    while (amt_ticks() - e0 < mh_cck_ms(450))
+        ;
+    msm_lock();
+    while (amt_ticks() - e0 < mh_cck_ms(1150))
+        ;
+    rw(12, 2);                        /* write weekday=2 while HOLD=1 across 1 s boundary */
+    s_mid = rr(0);
+    w_mid = rr(12);
+    msm_unlock();
+    mh_wait_cck(mh_cck_ms(60));
+    read_digits(g);
+    s_after = g[S1];
+    w_after = g[WD];
+    ok1 = (s_mid == 1 && w_mid == 2 && s_after == 2 && w_after == 2);
+
+    /* Part 2: write S1=7 while HOLD=1 (away from second boundary) and release */
+    if (!wait_edge(2500)) {
+        clk_stop();
+        case_edge_timeout("rtc_hold_write", "no second edge before S1 hold-write test");
+        return;
+    }
+    e1 = amt_ticks();
+    while (amt_ticks() - e1 < mh_cck_ms(100))
+        ;
+    msm_lock();
+    rw(0, 7);
+    s2_held = rr(0);
+    msm_unlock();
+    mh_wait_cck(mh_cck_ms(60));
+    read_digits(g);
+    s2_after = g[S1];
+    clk_stop();
+    ok2 = (s2_held == 7 && s2_after == 7);
+
+    if (ok1 && ok2) {
+        amt_case("rtc_hold_write", AMT_ST_PASS, 0);
+        return;
+    }
+    amt_case_open("rtc_hold_write", AMT_ST_FAIL);
+    json_obj("expect");
+    json_int("s_mid", 1); json_int("w_mid", 2);
+    json_int("s_after", 2); json_int("w_after", 2);
+    json_int("s2_held", 7); json_int("s2_after", 7);
+    json_obj_end();
+    json_obj("got");
+    json_int("s_mid", s_mid); json_int("w_mid", w_mid);
+    json_int("s_after", s_after); json_int("w_after", w_after);
+    json_int("s2_held", s2_held); json_int("s2_after", s2_after);
+    json_obj_end();
+    json_str("why", "MSM6242B HOLD=1 writes: writing weekday across a 1 s carry must preserve the "
+             "written weekday and apply the deferred 1 s carry on HOLD=0; writing S1 during HOLD=1 "
+             "must stick when HOLD returns to 0");
+    amt_case_close();
+}
+
+/* RP5C01: year rollover in the background while bank 1 or bank 2 is selected */
+static void t_ric_banked_year_roll(void)
+{
+    struct rt t = { 59, 59, 23, 31, 12, 99, 6, 3 }, got1, got2;
+    UBYTE g1[NDIG], g2[NDIG], leap1, ram1, ram2, leap2;
+    int ok1, ok2;
+    if (!wr_ok) {
+        amt_case("rtc_banked_year_roll", AMT_ST_UNTESTABLE, "depends on rtc_write_readback, which failed: the counters did not take the written time");
+        return;
+    }
+    clk_stop();
+    if (cur24 != 1)
+        set24(1);
+    /* Pass 1: stay in bank 1 across Dec 31 23:59:59 -> Jan 1 00:00:00 */
+    ric_bank(2);
+    rw(11, 0x0b);
+    ric_bank(0);
+    write_time(&t);
+    ric_mode((UBYTE)((ric_md & MD_ALARM) | MD_TIMER | 1));
+    rw(15, 0);
+    mh_wait_ms(1300);
+    leap1 = rr(11) & 3;
+    ric_bank(2);
+    ram1 = rr(11);
+    ric_bank(0);
+    read_time(&got1, g1);
+    clk_stop();
+    ok1 = leap1 == 0 && ram1 == 0x0b &&
+          got1.y == 0 && got1.mo == 1 && got1.d == 1 && got1.h == 0 && got1.mi == 0 &&
+          got1.s <= 2 && got1.leap == 0;
+
+    /* Pass 2: stay in bank 2 across Dec 31 23:59:59 -> Jan 1 00:00:00 */
+    ric_bank(2);
+    rw(11, 0x05);
+    ric_bank(0);
+    write_time(&t);
+    ric_mode((UBYTE)((ric_md & MD_ALARM) | MD_TIMER | 2));
+    rw(15, 0);
+    mh_wait_ms(1300);
+    ram2 = rr(11);
+    ric_bank(1);
+    leap2 = rr(11) & 3;
+    ric_bank(0);
+    read_time(&got2, g2);
+    clk_stop();
+    /* restore bank-2 reg 11 now */
+    ric_bank(2);
+    rw(11, sv.ram[11]);
+    ric_bank(0);
+    ok2 = ram2 == 0x05 && leap2 == 0 &&
+          got2.y == 0 && got2.mo == 1 && got2.d == 1 && got2.h == 0 && got2.mi == 0 &&
+          got2.s <= 2 && got2.leap == 0;
+
+    if (ok1 && ok2) {
+        amt_case("rtc_banked_year_roll", AMT_ST_PASS, 0);
+        return;
+    }
+    amt_case_open("rtc_banked_year_roll", AMT_ST_FAIL);
+    json_obj("expect");
+    json_int("leap_after_b1", 0); json_hexn("ram_after_b1", 0x0b, 1);
+    json_int("leap_after_b2", 0); json_hexn("ram_after_b2", 0x05, 1);
+    json_str("date", "y00-01-01 00:00:00..02 leap0");
+    json_obj_end();
+    json_obj("got");
+    json_int("leap_after_b1", leap1); json_hexn("ram_after_b1", ram1, 1);
+    json_str("time_after_b1", fmt_time(&got1));
+    json_int("leap_after_b2", leap2); json_hexn("ram_after_b2", ram2, 1);
+    json_str("time_after_b2", fmt_time(&got2));
+    json_obj_end();
+    json_str("why", "RP5C01: switching to bank 1 or bank 2 before Dec 31 23:59:59 -> Jan 1 00:00:00 "
+             "must still advance the clock and increment bank-1 leap counter (3->0) while keeping bank-2 RAM intact");
+    amt_case_close();
 }
 
 /* MSM6242B 30-second adjust: CD bit 3 = 1 rounds the seconds to the
@@ -1041,11 +1324,16 @@ static void rtc_body(void)
         t_ric_mode1();
     }
     t_stop();
+    if (chip == CHIP_MSM)
+        t_msm_cf_stop_only();
     t_write_readback();
     t_rollovers();
     if (chip == CHIP_MSM) {
+        t_msm_hold_write();
         adj("rtc_30s_adj_down", 20, "30-second adjust at 20 s: seconds -> 00, same minute");
         adj("rtc_30s_adj_up", 40, "30-second adjust at 40 s: seconds -> 00 of the next minute");
+    } else {
+        t_ric_banked_year_roll();
     }
 }
 

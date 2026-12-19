@@ -530,6 +530,8 @@ static void skip_common(int from, const char *why)
 }
 
 static int card_is_ram;
+static int card_owned;
+static ULONG cis_dev_idx;
 
 static int t_cis(void)
 {
@@ -549,8 +551,10 @@ static int t_cis(void)
         l = attr(i + 1);
         if (first < 0)
             first = c;
-        if (c == 0x01 && devoff < 0)
+        if (c == 0x01 && devoff < 0) {
+            cis_dev_idx = i;
             devoff = (int)i + 2;
+        }
         p = mh_hex(p, c, 2);
         *p++ = ' ';
         n++;
@@ -655,6 +659,7 @@ static void t_common(int writable)
     ULONG eb = 0, gb = 0, bw = 0;
     int pass;
 
+    card_owned = 0;
     card_is_ram = mh_ram_overlaps(COMMON, COMMON + lim);
     if (card_is_ram) {
         skip_common(2, "the card's common memory is in the exec memory list (used as RAM): never written");
@@ -677,6 +682,7 @@ static void t_common(int writable)
         skip_common(3, "not test-owned (see pcmcia_owner)");
         return;
     }
+    card_owned = 1;
     amt_case_open("pcmcia_owner", AMT_ST_PASS);
     json_obj("ctx");
     json_int("total", (long)total);
@@ -763,8 +769,9 @@ static void t_common(int writable)
 
 static void t_status_change(void)
 {
-    UBYTE irq = hw_rd8(G_IRQ), cs, ir;
-    int inserted;
+    UBYTE irq = hw_rd8(G_IRQ), cs, ir, ir_ins;
+    UBYTE cis_pre[4], com_pre[8];
+    int inserted, i, cis_absent = 0, cis_intact = 1, com_absent = 0, com_intact = 1;
     ULONG t0;
     if (card_is_ram) {
         amt_case("pcmcia_status_change", AMT_ST_SKIP, "the card is system RAM: it is never ejected");
@@ -774,6 +781,11 @@ static void t_status_change(void)
         amt_case("pcmcia_status_change", AMT_ST_SKIP, "IRQ RESET/BERR bits set: a card change would reset the machine or bus-error");
         return;
     }
+    for (i = 0; i < 4; i++)
+        cis_pre[i] = attr(cis_dev_idx + (ULONG)i);
+    if (card_owned)
+        for (i = 0; i < 8; i++)
+            com_pre[i] = hw_rd8(COMMON + (ULONG)i);
     hw_wr8(G_IRQ, (UBYTE)(0xbc | (irq & 3)));   /* clear CCDET latch */
     if (!amt_request("pcmcia", "eject", "{\"op\":\"eject\"}", amt_secs(10))) {
         amt_case("pcmcia_status_change", AMT_ST_UNTESTABLE, "host did not act on request pcmcia");
@@ -784,26 +796,59 @@ static void t_status_change(void)
         cs = hw_rd8(G_CS);
     } while ((cs & 0x40) && mh_ms_since(t0) < 3000);
     ir = hw_rd8(G_IRQ);
+    for (i = 0; i < 4; i++)
+        if (attr(cis_dev_idx + (ULONG)i) != cis_pre[i])
+            cis_absent = 1;
+    if (card_owned) {
+        for (i = 0; i < 8; i++)
+            if (hw_rd8(COMMON + (ULONG)i) != com_pre[i])
+                com_absent = 1;
+    } else {
+        com_absent = 1;
+    }
+    /* clear CCDET latch before reinsertion so we can verify reinsertion latches it too */
+    hw_wr8(G_IRQ, (UBYTE)(0xbc | (irq & 3)));
     inserted = amt_request("pcmcia", "insert", "{\"op\":\"insert\"}", amt_secs(10));
     t0 = amt_ticks();
     while (!(hw_rd8(G_CS) & 0x40) && mh_ms_since(t0) < 5000)
         amt_watchdog_kick();
+    ir_ins = hw_rd8(G_IRQ);
     hw_wr8(G_IRQ, (UBYTE)(0xbc | (irq & 3)));
-    if (!inserted || !(hw_rd8(G_CS) & 0x40))
+    if (!inserted || !(hw_rd8(G_CS) & 0x40)) {
         amt_case("pcmcia_status_change", AMT_ST_FAIL,
                  "card reinsertion was not acknowledged or presence was not restored within 5 seconds");
-    else if (!(cs & 0x40) && (ir & 0x40))
+        return;
+    }
+    for (i = 0; i < 4; i++)
+        if (attr(cis_dev_idx + (ULONG)i) != cis_pre[i])
+            cis_intact = 0;
+    if (card_owned) {
+        for (i = 0; i < 8; i++)
+            if (hw_rd8(COMMON + (ULONG)i) != com_pre[i])
+                com_intact = 0;
+    }
+    if (!(cs & 0x40) && (ir & 0x40) && (ir_ins & 0x40) &&
+        cis_absent && cis_intact && com_absent && com_intact)
         amt_case("pcmcia_status_change", AMT_ST_PASS, 0);
     else {
         amt_case_open("pcmcia_status_change", AMT_ST_FAIL);
         json_obj("expect");
-        json_str("after_eject", "status b6 CCDET = 0, IRQ b6 latched = 1");
+        json_str("after_eject", "status b6 CCDET = 0, IRQ b6 latched = 1, CIS/common unmapped");
+        json_str("after_insert", "status b6 CCDET = 1, IRQ b6 latched = 1, CIS/common restored");
         json_obj_end();
         json_obj("got");
-        json_hexn("cs", cs, 2);
-        json_hexn("irq", ir, 2);
+        json_hexn("cs_eject", cs, 2);
+        json_hexn("irq_eject", ir, 2);
+        json_hexn("irq_insert", ir_ins, 2);
+        json_int("cis_absent", cis_absent);
+        json_int("cis_intact", cis_intact);
+        if (card_owned) {
+            json_int("common_absent", com_absent);
+            json_int("common_intact", com_intact);
+        }
         json_obj_end();
-        json_str("why", "removing the card must drop CCDET and latch the card-detect change in $DA9000");
+        json_str("why", "ejecting the card must drop CCDET, latch $DA9000 b6, and unmap CIS/common "
+                 "memory; reinserting must restore CCDET, latch $DA9000 b6 again, and restore CIS/common memory");
         amt_case_close();
     }
 }

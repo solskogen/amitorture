@@ -1091,26 +1091,25 @@ static void clx_clear_test(void)
     apply();
     (void)frame_clx(0, 0, 0);
     /* at the next VBL: the frame's collisions, then (back to back, in the
-     * blank lines, long before the sprites at $80) nothing */
+     * blank lines, long before the sprites at $80) nothing; bit 15 always reads 1 */
     wait_vbl();
     amt_set_sr(0x2700);
-    a = CU(CLXDAT) & 0x7fff;
-    b = CU(CLXDAT) & 0x7fff;
+    a = CU(CLXDAT);
+    b = CU(CLXDAT);
     amt_set_sr(0x2000);
     display_off();
-    amt_case_open("clx_read_clears", ((a & 0x0200) && !b) ? AMT_ST_PASS : AMT_ST_FAIL);
-    if (!((a & 0x0200) && !b)) {
+    amt_case_open("clx_read_clears", ((a & 0x8200) == 0x8200 && b == 0x8000) ? AMT_ST_PASS : AMT_ST_FAIL);
+    if (!((a & 0x8200) == 0x8200 && b == 0x8000)) {
         json_obj("expect");
-        json_str("first", "bit 9 set (sprite 0 overlaps sprite 2)");
-        json_hexn("second", 0, 4);
+        json_str("first", "bits 15 and 9 set ($8200: unused bit 15 always 1, sprite 0 overlaps sprite 2)");
+        json_hexn("second", 0x8000, 4);
         json_obj_end();
         json_obj("got");
         json_hexn("first", a, 4);
         json_hexn("second", b, 4);
         json_obj_end();
-        json_str("why", "CLXDAT latches collisions until it is read and is cleared by the read; the "
-                 "second read, right after the first in the vertical blank, must be 0 (bit 15 ignored) "
-                 "(HRM 7: CLXDAT)");
+        json_str("why", "CLXDAT latches collisions until read and clears bits 14-0 on read, while "
+                 "unused bit 15 always reads 1 ($8000 when cleared) (HRM 7/A: CLXDAT)");
     }
     amt_case_close();
 }
@@ -1199,6 +1198,172 @@ static void clx_attached(void)
         json_obj_end();
         json_str("why", "odd sprite 1 takes part in group 0 collisions only with CLXCON ENSP1; the "
                  "ATTACH bit changes colours, not the collision rules (HRM 4/7)");
+    }
+    amt_case_close();
+}
+
+/* ---- ECS Denise superhires: sprites 4-7 still collide (at lores width)
+ * while sprites 0-3 shift at hires width */
+static void clx_ecs_shres_spr47(void)
+{
+    UBYTE c20[20];
+    UWORD r[4];
+    int i, pass, ok;
+    if (!ecsd || !ecsa) {
+        amt_case("clx_ecs_shres_spr47", AMT_ST_SKIP, "superhires needs ECS Agnus and Denise");
+        return;
+    }
+    if (aga) {
+        amt_case("clx_ecs_shres_spr47", AMT_ST_SKIP, "ECS Denise only (Lisa renders all 8 sprites at SPRES width)");
+        return;
+    }
+    for (i = 0; i < 20; i++)
+        c20[i] = (UBYTE)((i & 1) ? 2 : 1);
+    for (pass = 0; pass < 2; pass++) {
+        reset_scene();
+        sc.con0 = res_con0(2, 2);
+        std_ddf(2);
+        sc.mod1 = sc.mod2 = (WORD)-fill_cells(2, 4, 20, c20);
+        sc.flags |= SF_CUSTSPR | SF_ODDSPR;
+        spr_all_empty();
+        for (i = pass; i < 8; i += 2) {
+            spr_begin(i);
+            /* cell 4 is [64,80); at +6 with $7FFE: hires spans [+6.5,+13.5)
+             * (plane 1 only), lores spans [+7,+21) (crosses into cell 5: plane 2) */
+            spr_ent(PY0, PY0 + 2, (UWORD)(origin[2] + 64 + 6), 0, 0x7ffe, 0);
+            spr_end();
+        }
+        apply();
+        {
+            UWORD ensp = pass ? 0xf000 : 0;
+            r[pass * 2] = frame_clx((UWORD)(ensp | clx_plane(0)), 0, 0);
+            r[pass * 2 + 1] = frame_clx((UWORD)(ensp | clx_plane(1)), 0, FC_SAME);
+        }
+    }
+    display_off();
+    ok = (r[0] & 0x7e1e) == 0x7e1e && (r[1] & 0x01e0) == 0x0180 &&
+         (r[2] & 0x7e1e) == 0x7e1e && (r[3] & 0x01e0) == 0x0180;
+    amt_case_open("clx_ecs_shres_spr47", ok ? AMT_ST_PASS : AMT_ST_FAIL);
+    if (!ok) {
+        json_obj("expect");
+        json_hexn("even_p1_spr", 0x7e1e, 4);
+        json_hexn("even_p2", 0x0180, 4);
+        json_hexn("odd_p1_spr", 0x7e1e, 4);
+        json_hexn("odd_p2", 0x0180, 4);
+        json_obj_end();
+        json_obj("got");
+        json_hexn("even_p1_spr", r[0] & 0x7e1e, 4);
+        json_hexn("even_p2", r[1] & 0x01e0, 4);
+        json_hexn("odd_p1_spr", r[2] & 0x7e1e, 4);
+        json_hexn("odd_p2", r[3] & 0x01e0, 4);
+        json_obj_end();
+        json_obj("in");
+        json_str("layout", "ECS shres 2bpl alternating colour 1/2 cells; sprites at cell4+6 data $7FFE "
+                 "(pass 0 even 0/2/4/6, pass 1 odd 1/3/5/7 with ENSP)");
+        json_obj_end();
+        json_str("why", "ECS Denise superhires: sprites 4-7 do not output colour but still shift at lores "
+                 "width and trigger CLXDAT collisions (crossing into cell 5), while sprites 0-3 shift at "
+                 "hires width and stay inside cell 4");
+    }
+    amt_case_close();
+}
+
+static void edge_measure(UWORD hfrom, int n, int pl, int np, int *first, int *last, UBYTE fine);
+
+/* ---- AGA subpixel (35 ns) collision preservation across lores/hires/shres */
+static void clx_aga_subpixel(void)
+{
+    int res, ok = 1, bad_res = -1;
+    UWORD got_odd = 0, got_even = 0, got_both = 0, got_none = 0;
+    int got_q0 = 0, got_k = 0;
+    if (!aga) {
+        amt_case("clx_aga_subpixel", AMT_ST_SKIP, "subpixel (35 ns) collisions need AGA");
+        return;
+    }
+    for (res = 0; res < 3 && ok; res++) {
+        int np = res == 0 ? 8 : res == 1 ? 4 : 2;
+        int po = res == 0 ? 6 : 0, pe = res == 0 ? 7 : 1;
+        UWORD co = res == 0 ? 0 : clx_plane(0), co2 = res == 0 ? 0x0041 : 0;
+        UWORD ce = res == 0 ? 0 : clx_plane(1), ce2 = res == 0 ? 0x0082 : 0;
+        UWORD cb = res == 0 ? 0 : (UWORD)(clx_plane(0) | clx_plane(1)), cb2 = res == 0 ? 0x00c3 : 0;
+        UBYTE c20[20];
+        int c, f, l, q0, k, q;
+        UWORD hb = (UWORD)(origin[res] + 160 - 4);
+        UWORD r_o, r_e, r_b, r_n;
+        for (c = 0; c < 20; c++)
+            c20[c] = (UBYTE)(c >= 10 ? (1 << po) : (1 << pe));
+        reset_scene();
+        sc.con0 = res_con0(res, np);
+        std_ddf(res);
+        sc.con3 = 0x0cc0;                  /* SPRES=3: 1-shres-pixel sprites */
+        sc.mod1 = sc.mod2 = (WORD)-fill_cells(np, 1 << res, 20, c20);
+        edge_measure(hb, 32, po, np, &f, &l, 1);
+        if (f < 0) {
+            ok = 0;
+            bad_res = res;
+            got_q0 = -1;
+            break;
+        }
+        q0 = hb * 4 + f;
+        /* place single-subpixel overlap on hardware subpixel slot 3 */
+        k = (3 - (q0 & 3)) & 3;
+        q = q0 + k;
+        sc.con1 = (UWORD)(((k & 3) << 8) | (((k + 1) & 3) << 12) | (((k + 1) >> 2) << 4));
+        reset_probes();
+        pr_n = 1;
+        for (c = 0; c < 3; c++) {
+            int qp = q - 1 + c;
+            pr[0][c].h = (UWORD)(qp >> 2);
+            pr[0][c].fine = (UBYTE)(qp & 3);
+            pr[0][c].data = 0x8000;        /* 1 shres pixel wide */
+        }
+        sc.flags |= SF_CUSTSPR;
+        build_group(0, 0, 4);
+        apply();
+        r_o = clean_clx(co, co2, FC_SAME);
+        r_e = clean_clx(ce, ce2, FC_SAME);
+        r_b = clean_clx(cb, cb2, FC_SAME);
+        /* same scroll on PF1 and PF2: zero overlap -> PF1-PF2 bit 0 must be 0 */
+        sc.con1 = (UWORD)(((k & 3) << 8) | ((k & 3) << 12));
+        apply();
+        r_n = clean_clx(cb, cb2, FC_SAME);
+        if ((r_o & 0x000e) != 0x000c || (r_e & 0x00e0) != 0x0060 ||
+            !(r_b & 1) || (r_n & 1)) {
+            ok = 0;
+            bad_res = res;
+            got_q0 = q0;
+            got_k = k;
+            got_odd = r_o & 0x000e;
+            got_even = r_e & 0x00e0;
+            got_both = r_b & 1;
+            got_none = r_n & 1;
+        }
+    }
+    display_off();
+    amt_case_open("clx_aga_subpixel", ok ? AMT_ST_PASS : AMT_ST_FAIL);
+    if (!ok) {
+        json_obj("expect");
+        json_hexn("spr_odd_1_3", 0x000c, 4);
+        json_hexn("spr_even_5_7", 0x0060, 4);
+        json_int("pf_overlap_1px", 1);
+        json_int("pf_overlap_0px", 0);
+        json_obj_end();
+        json_obj("got");
+        json_hexn("spr_odd_1_3", got_odd, 4);
+        json_hexn("spr_even_5_7", got_even, 4);
+        json_int("pf_overlap_1px", got_both);
+        json_int("pf_overlap_0px", got_none);
+        json_int("q0", got_q0);
+        json_int("shift_k", got_k);
+        json_obj_end();
+        json_obj("in");
+        json_str("res", res_name[bad_res]);
+        json_str("setup", "SPRES=3 1-shres-pixel sprites at q-1/q/q+1 (q on subpixel slot 3); "
+                 "PF1 scroll=k, PF2 scroll=k+1 (lores uses CLXCON2 planes 7-8)");
+        json_obj_end();
+        json_str("why", "AGA collisions are evaluated at full 35 ns (shres) hardware resolution across "
+                 "lores/hires/shres including CLXCON2 planes 7-8; a 1-shres-pixel overlap on subpixel "
+                 "slot 3 must not be lost to output decimation");
     }
     amt_case_close();
 }
@@ -1720,6 +1885,7 @@ static void scroll_tests(void)
     if (!aga) {
         amt_case("scroll_aga_fine", AMT_ST_SKIP, "fine scroll bits need AGA");
         amt_case("spr_aga_shres_position", AMT_ST_SKIP, "sprite SH1/SH0 positions need AGA");
+        amt_case("scroll_aga_fine_modes", AMT_ST_SKIP, "AGA fine/extended scroll needs AGA");
         return;
     }
     {
@@ -1767,6 +1933,100 @@ static void scroll_tests(void)
             json_obj_end();
             json_str("why", "AGA SPRxCTL SH1/SH0 (bits 4,3) place a sprite in 1/4 lores pixel steps; "
                      "the shres-step edge scan must agree with the lores-step one (AGA documentation)");
+        }
+        amt_case_close();
+    }
+    /* Expanded AGA fine/extended scroll: PF2H1-0, hires/shres fine, FMODE=1/3 PFxH7-6 */
+    {
+        struct fmseq {
+            UBYTE res, pf, fm, n;
+            UWORD val[6];
+            UBYTE sh[6];
+        };
+        static const struct fmseq seqs[] = {
+            /* PF2 fine scroll in lores with opposite PF1 */
+            { 0, 1, 0, 6, { 0x0305, 0x1305, 0x2305, 0x3305, 0x1315, 0x3325 }, { 0, 1, 2, 3, 5, 11 } },
+            /* hires PF1 & PF2 fine scroll */
+            { 1, 0, 0, 5, { 0x0000, 0x0100, 0x0200, 0x0300, 0x0101 }, { 0, 1, 2, 3, 5 } },
+            { 1, 1, 0, 4, { 0x0000, 0x1000, 0x3000, 0x2010 }, { 0, 1, 3, 6 } },
+            /* shres PF1 & PF2 fine scroll */
+            { 2, 0, 0, 5, { 0x0000, 0x0100, 0x0200, 0x0300, 0x0101 }, { 0, 1, 2, 3, 5 } },
+            { 2, 1, 0, 4, { 0x0000, 0x2000, 0x3000, 0x1010 }, { 0, 2, 3, 5 } },
+            /* FMODE=1 extended scroll (PF1H6 bit 10, PF2H6 bit 14; bit 11 masked in FMODE=1) */
+            { 0, 0, 1, 4, { 0x0000, 0x0400, 0x0503, 0x0800 }, { 0, 64, 77, 0 } },
+            { 0, 1, 1, 3, { 0x0000, 0x4000, 0x6020 }, { 0, 64, 74 } },
+            /* FMODE=3 extended scroll (PF1H7-6 bits 11-10, PF2H7-6 bits 15-14 + fine) */
+            { 0, 0, 3, 5, { 0x0000, 0x0400, 0x0800, 0x0c00, 0x0f05 }, { 0, 64, 128, 192, 215 } },
+            { 0, 1, 3, 5, { 0x0000, 0x4000, 0x8000, 0xc000, 0xe030 }, { 0, 64, 128, 192, 206 } },
+        };
+        unsigned q;
+        int bad_q = -1, bad_i = 0, b_exp = 0, b_got = 0;
+        for (q = 0; q < sizeof(seqs) / sizeof(seqs[0]) && bad_q < 0; q++) {
+            const struct fmseq *s = &seqs[q];
+            int w = std_words(s->res), edge_w = 8 << s->res, base = -1;
+            for (i = 0; i < s->n; i++) {
+                UWORD hb;
+                reset_scene();
+                sc.con0 = res_con0(s->res, 2);
+                std_ddf(s->res);
+                sc.fmode = s->fm;
+                sc.con1 = s->val[i];
+                sc.con3 = 0x0cc0;          /* SPRES=3: 1-shres-pixel probes */
+                sc.diwstrt = (UWORD)((PY0 << 8) | 0x81);
+                fill_plane_words(0, 0, w, 0);
+                fill_plane_words(1, 0, w, 0);
+                fill_plane_words(s->pf, edge_w, w - edge_w, 0xffff);
+                pstep = 0;
+                if (i == 0) {
+                    /* coarse lores scan then narrow shres scan around the edge */
+                    UWORD ch = (UWORD)(origin[s->res] + 128 - 12);
+                    edge_measure(ch, 24, s->pf, 2, &f, &l, 0);
+                    if (f < 0) {
+                        bad_q = (int)q;
+                        bad_i = 0;
+                        b_exp = 0;
+                        b_got = -1;
+                        break;
+                    }
+                    hb = (UWORD)(ch + f - 2);
+                } else {
+                    hb = (UWORD)(((base + s->sh[i]) >> 2) - 2);
+                }
+                edge_measure(hb, 16, s->pf, 2, &f, &l, 1);
+                got[i] = f < 0 ? -1 : hb * 4 + f;
+                if (i == 0)
+                    base = got[0];
+                exp[i] = base + s->sh[i];
+                if (base < 0 || got[i] != exp[i]) {
+                    bad_q = (int)q;
+                    bad_i = i;
+                    b_exp = exp[i];
+                    b_got = got[i];
+                    break;
+                }
+            }
+        }
+        pstep = 3;
+        display_off();
+        amt_case_open("scroll_aga_fine_modes", bad_q < 0 ? AMT_ST_PASS : AMT_ST_FAIL);
+        if (bad_q >= 0) {
+            const struct fmseq *s = &seqs[bad_q];
+            json_obj("expect");
+            json_int("shres_pos", b_exp);
+            json_obj_end();
+            json_obj("got");
+            json_int("shres_pos", b_got);
+            json_obj_end();
+            json_obj("in");
+            json_str("res", res_name[s->res]);
+            json_int("pf", s->pf + 1);
+            json_int("fmode", s->fm);
+            json_hexn("bplcon1", s->val[bad_i], 4);
+            json_int("expect_shift_shres", s->sh[bad_i]);
+            json_obj_end();
+            json_str("why", "AGA BPLCON1: PF2H1-0 (bits 13-12) and PF1H1-0 (bits 9-8) shift in 35 ns "
+                     "steps across lores/hires/shres; FMODE=1 enables PF1H6/PF2H6 (+16 lores px, bit 11/15 "
+                     "masked) and FMODE=3 enables PF1H7-6/PF2H7-6 (+16/+32/+48 lores px)");
         }
         amt_case_close();
     }
@@ -1859,6 +2119,176 @@ static void fmode_tests(void)
         json_scene();
         amt_case_close();
     }
+}
+
+/* ---- AGA 32-bit vs 64-bit shifter boundary (bit 31 -> 32) */
+static void fmode_aga_shifter_boundary(void)
+{
+    static const UWORD pat0[4] = { 0xf000, 0x000f, 0xf000, 0x00ff };
+    static const UWORD pat1[4] = { 0x0ff0, 0x00f0, 0x0f00, 0x00ff };
+    static const UBYTE p64_0[4] = { 2, 30, 33, 59 };
+    static const UBYTE p64_1[4] = { 7, 25, 37, 59 };
+    static const UBYTE p64_z[4] = { 10, 45, 2, 45 };
+    static const UBYTE p32_0[4] = { 2, 10, 30, 37 };
+    static const UBYTE p32_1[4] = { 7, 25, 33, 45 };
+    UWORD cop_sw[8], cop_h;
+    int f, l, q0 = -1, q1 = -1, i, ok;
+    UBYTE g64 = 0, g64z = 0, gsw = 0, g32 = 0;
+
+    if (!aga) {
+        amt_case("fmode_aga_shifter_boundary", AMT_ST_SKIP, "AGA shifter boundary needs AGA");
+        return;
+    }
+    /* Calibrate FMODE=3 pixel 0 on row 0 (two 64-bit fetches, $38 and $58) */
+    reset_scene();
+    sc.con0 = res_con0(0, 2);
+    sc.fmode = 3;
+    sc.con3 = 0x0cc0;
+    sc.ddfstrt = 0x38;
+    sc.ddfstop = 0x58;
+    sc.diwstrt = (UWORD)((PY0 << 8) | 0x81);
+    sc.mod1 = sc.mod2 = -16;
+    fill_plane_words(0, 0, 8, 0);
+    fill_plane_words(1, 0, 8, 0);
+    plane[0][2] = 0xffff;
+    plane[0][3] = 0xffff;
+    pstep = 0;
+    edge_measure((UWORD)(origin[0] + 32 - 12), 24, 0, 2, &f, &l, 0);
+    if (f >= 0) {
+        UWORD ch = (UWORD)(origin[0] + 32 - 12 + f - 2);
+        edge_measure(ch, 16, 0, 2, &f, &l, 1);
+        if (f >= 0)
+            q0 = ch * 4 + f - 128;
+    }
+    /* Part 1: FMODE=3 with non-uniform words + split BPLCON1=$2195 (PF1=+21, PF2=+38 shres) */
+    if (q0 >= 0) {
+        for (i = 0; i < 4; i++) {
+            plane[0][i] = pat0[i];
+            plane[1][i] = pat1[i];
+        }
+        sc.con1 = 0x2195;
+        reset_probes();
+        pr_n = 3;
+        for (i = 0; i < 4; i++) {
+            int a = q0 + 21 + 4 * p64_0[i] + 1;
+            int b = q0 + 38 + 4 * p64_1[i] + 1;
+            int z = q0 + (i < 2 ? 21 : 38) + 4 * p64_z[i] + 1;
+            pr[0][i].h = (UWORD)(a >> 2); pr[0][i].fine = (UBYTE)(a & 3); pr[0][i].data = 0x8000;
+            pr[1][i].h = (UWORD)(b >> 2); pr[1][i].fine = (UBYTE)(b & 3); pr[1][i].data = 0x8000;
+            pr[2][i].h = (UWORD)(z >> 2); pr[2][i].fine = (UBYTE)(z & 3); pr[2][i].data = 0x8000;
+        }
+        apply_nowait();
+        scan_colors(2);
+        for (i = 0; i < 4; i++) {
+            if (pr_col[0][i] & 1) g64 |= (UBYTE)(1 << i);
+            if (pr_col[1][i] & 2) g64 |= (UBYTE)(1 << (4 + i));
+            if (pr_col[2][i] & (i < 2 ? 1 : 2)) g64z |= (UBYTE)(1 << i);
+        }
+        /* Part 2: FMODE=3 fetch of W0/W1/0/W3 ($00FF in bits 7..0), then Copper disables
+         * further BPL DMA on PY0 and switches FMODE=1 mid-line before W3 reaches bit 31:
+         * W1 must still show, W3 must NOT leak from bit 31 into bit 32! */
+        plane[0][2] = 0;
+        plane[1][2] = 0;
+        cop_h = (UWORD)((((q0 >> 2) + 14) >> 1) & 0xfe);
+        cop_sw[0] = DMACON;
+        cop_sw[1] = (UWORD)(DMAF_SET | DMAF_BPLEN);
+        cop_sw[2] = (UWORD)((PY0 << 8) | cop_h | 1);
+        cop_sw[3] = 0xfffe;
+        cop_sw[4] = DMACON;
+        cop_sw[5] = DMAF_BPLEN;
+        cop_sw[6] = FMODE;
+        cop_sw[7] = 0x0001;
+        sc.extra = cop_sw;
+        sc.nextra = 8;
+        reset_probes();
+        pr_n = 1;
+        {
+            int pts[4];
+            pts[0] = q0 + 21 + 4 * 30 + 1;   /* PF1 W1 (bits 63..32): must be 1 */
+            pts[1] = q0 + 21 + 4 * 59 + 1;   /* PF1 W3 (bits 31..0): must be 0 (blocked!) */
+            pts[2] = q0 + 38 + 4 * 25 + 1;   /* PF2 W1 (bits 63..32): must be 1 */
+            pts[3] = q0 + 38 + 4 * 59 + 1;   /* PF2 W3 (bits 31..0): must be 0 (blocked!) */
+            for (i = 0; i < 4; i++) {
+                pr[0][i].h = (UWORD)(pts[i] >> 2);
+                pr[0][i].fine = (UBYTE)(pts[i] & 3);
+                pr[0][i].data = 0x8000;
+            }
+        }
+        apply_nowait();
+        scan_colors(2);
+        for (i = 0; i < 4; i++)
+            if (pr_col[0][i] & (i < 2 ? 1 : 2))
+                gsw |= (UBYTE)(1 << i);
+    }
+    /* Part 3: steady FMODE=1 (32-bit) with non-uniform words + split BPLCON1=$2195 */
+    reset_scene();
+    sc.con0 = res_con0(0, 2);
+    sc.fmode = 1;
+    sc.con3 = 0x0cc0;
+    sc.ddfstrt = 0x38;
+    sc.ddfstop = 0x58;
+    sc.diwstrt = (UWORD)((PY0 << 8) | 0x81);
+    sc.mod1 = sc.mod2 = -12;
+    fill_plane_words(0, 0, 8, 0);
+    fill_plane_words(1, 0, 8, 0);
+    plane[0][1] = 0xffff;
+    plane[0][2] = 0xffff;
+    pstep = 0;
+    edge_measure((UWORD)(origin[0] + 16 - 12), 24, 0, 2, &f, &l, 0);
+    if (f >= 0) {
+        UWORD ch = (UWORD)(origin[0] + 16 - 12 + f - 2);
+        edge_measure(ch, 16, 0, 2, &f, &l, 1);
+        if (f >= 0)
+            q1 = ch * 4 + f - 64;
+    }
+    if (q1 >= 0) {
+        plane[0][0] = 0xf000; plane[0][1] = 0x000f; plane[0][2] = 0x0ff0; plane[0][3] = 0x00f0;
+        plane[1][0] = 0x0ff0; plane[1][1] = 0x00f0; plane[1][2] = 0xf000; plane[1][3] = 0x000f;
+        sc.con1 = 0x2195;
+        reset_probes();
+        pr_n = 2;
+        for (i = 0; i < 4; i++) {
+            int a = q1 + 21 + 4 * p32_0[i] + 1;
+            int b = q1 + 38 + 4 * p32_1[i] + 1;
+            pr[0][i].h = (UWORD)(a >> 2); pr[0][i].fine = (UBYTE)(a & 3); pr[0][i].data = 0x8000;
+            pr[1][i].h = (UWORD)(b >> 2); pr[1][i].fine = (UBYTE)(b & 3); pr[1][i].data = 0x8000;
+        }
+        apply_nowait();
+        scan_colors(2);
+        for (i = 0; i < 4; i++) {
+            if (pr_col[0][i] & 1) g32 |= (UBYTE)(1 << i);
+            if (pr_col[1][i] & 2) g32 |= (UBYTE)(1 << (4 + i));
+        }
+    }
+    pstep = 3;
+    display_off();
+    ok = q0 >= 0 && q1 >= 0 && g64 == 0xff && g64z == 0 && gsw == 0x05 && g32 == 0x7d;
+    amt_case_open("fmode_aga_shifter_boundary", ok ? AMT_ST_PASS : AMT_ST_FAIL);
+    if (!ok) {
+        json_obj("expect");
+        json_hexn("fmode3_ones", 0xff, 2);
+        json_hexn("fmode3_zeros", 0x00, 2);
+        json_hexn("switch_to_fmode1", 0x05, 2);
+        json_hexn("fmode1_pattern", 0x7d, 2);
+        json_obj_end();
+        json_obj("got");
+        json_int("q0_fmode3", q0);
+        json_int("q1_fmode1", q1);
+        json_hexn("fmode3_ones", g64, 2);
+        json_hexn("fmode3_zeros", g64z, 2);
+        json_hexn("switch_to_fmode1", gsw, 2);
+        json_hexn("fmode1_pattern", g32, 2);
+        json_obj_end();
+        json_obj("in");
+        json_hexn("bplcon1", 0x2195, 4);
+        json_str("setup", "non-uniform 16-bit word patterns across bit 31/32 boundary in FMODE=3, "
+                 "mid-line switch FMODE 3->1 before W3 reaches bit 31, and steady FMODE=1");
+        json_obj_end();
+        json_str("why", "AGA 64-bit shifter (FMODE=3) must carry bit 31 into bit 32 cleanly across "
+                 "non-uniform words with split BPLCON1, while 32-bit mode (FMODE=1) must not leak "
+                 "bit 31 into bit 32");
+    }
+    amt_case_close();
 }
 
 /* ------------------------------------------------------------ AGA sprites */
@@ -1998,6 +2428,68 @@ static void spr_aga_tests(void)
             }
             amt_case_close();
         }
+    }
+    /* Manual CPU SPR0DATA write under AGA FMODE=1 (SPR32, 32-bit) and FMODE=3 (64-bit) */
+    if (!aga) {
+        amt_case("spr_aga_manual_fmode", AMT_ST_SKIP, "AGA manual FMODE sprites need AGA");
+    } else {
+        UBYTE c20[20], g[2] = { 0, 0 }, d[2] = { 0, 0 };
+        static const UWORD sfm[2] = { 0x0004, 0x000c };
+        int c, p, m, ok;
+        for (c = 0; c < 20; c++)
+            c20[c] = (c >= 4 && c < 9) ? col5[c - 4] : 0;
+        for (m = 0; m < 2; m++) {
+            reset_scene();
+            sc.con0 = res_con0(0, 5);
+            sc.fmode = sfm[m];
+            sc.mod1 = sc.mod2 = (WORD)-fill_cells(5, 1, 20, c20);
+            sc.flags |= SF_NOSPR | SF_CUSTSPR;
+            spr_all_empty();
+            apply();
+            CU(SPR0CTL) = 0;
+            CU(SPR0POS) = (UWORD)(((origin[0] + 64) >> 1) & 0xff);
+            CU(SPR0CTL) = (UWORD)((origin[0] + 64) & 1);
+            CU(SPR0DATB) = 0;
+            CU(SPR0DATA) = 0x0ff0;
+            for (p = 0; p < 5; p++) {
+                UWORD r = frame_clx(clx_plane(p), 0, p ? FC_SAME : 0);
+                if (r & ((p & 1) ? 0x20 : 0x02))
+                    g[m] |= (UBYTE)(1 << p);
+            }
+            CU(SPR0CTL) = 0;
+            for (p = 0; p < 5; p++) {
+                UWORD r = frame_clx(clx_plane(p), 0, p ? FC_SAME : 0);
+                if (r & ((p & 1) ? 0x20 : 0x02))
+                    d[m] |= (UBYTE)(1 << p);
+            }
+        }
+        display_off();
+        /* FMODE SPR32 ($0004): 16-bit write fills words 0..1 (cells 0..1 = $03).
+         * FMODE SPR32|SPAGEM ($000C): fills words 1..3 (cells 1..3 = $0E, cell 4 = 0;
+         * word 0 is chipset bus latch so bit 0 is masked). */
+        ok = g[0] == 0x03 && d[0] == 0 && (g[1] & 0x1e) == 0x0e && d[1] == 0;
+        amt_case_open("spr_aga_manual_fmode", ok ? AMT_ST_PASS : AMT_ST_FAIL);
+        if (!ok) {
+            json_obj("expect");
+            json_hexn("fmode_spr32_armed", 0x03, 2);
+            json_hexn("fmode_spr64_armed_and_1e", 0x0e, 2);
+            json_int("disarmed", 0);
+            json_obj_end();
+            json_obj("got");
+            json_hexn("fmode_spr32_armed", g[0], 2);
+            json_hexn("fmode_spr32_disarmed", d[0], 2);
+            json_hexn("fmode_spr64_armed", g[1], 2);
+            json_hexn("fmode_spr64_disarmed", d[1], 2);
+            json_obj_end();
+            json_obj("in");
+            json_str("setup", "sprite DMA off; manual CPU SPR0DATA=$0FF0 at x=64 over 5 cells (colours "
+                     "1,2,4,8,16) under FMODE=$0004 (SPR32) and FMODE=$000C (SPR32|SPAGEM)");
+            json_obj_end();
+            json_str("why", "AGA manual CPU 16-bit SPRxDATA write replicates across the active wide "
+                     "sprite shifter (words 0-1 in 32-bit mode, words 1-3 in 64-bit mode) and arms the "
+                     "sprite until SPRxCTL disarms it");
+        }
+        amt_case_close();
     }
 }
 
@@ -2402,6 +2894,78 @@ static void shot_tests(void)
                   "sprite banks 3/7), 8 sprites");
     } else
         amt_case("shot_aga_bplcon4", AMT_ST_SKIP, "BPLCON4 needs AGA");
+    /* HAM6 (OCS/ECS) / HAM8 (AGA) with an opaque sprite over the middle of a
+     * hold-and-modify ramp: HAM state must continue updating cleanly to the right */
+    {
+        int np = aga ? 8 : 6, sh = aga ? 6 : 4, valm = (1 << sh) - 1;
+        reset_scene();
+        sc.con0 = res_con0(0, np) | 0x0800;
+        sc.con2 = 0x0024;
+        sc.flags |= SF_PAL32 | (aga ? SF_PAL256 : 0) | SF_CUSTSPR;
+        c20[0] = 1;                         /* base colour 1 */
+        for (i = 1; i < 20; i++) {
+            int op = (i % 3) + 1;           /* 1=mod B, 2=mod R, 3=mod G */
+            c20[i] = (UBYTE)((op << sh) | ((i * 5 + 3) & valm));
+        }
+        sc.mod1 = sc.mod2 = (WORD)-fill_cells(np, 1, 20, c20);
+        spr_all_empty();
+        spr_begin(0);
+        spr_ent(0x60, 0xd0, (UWORD)(origin[0] + 64), 0, 0xffff, 0x0ff0);
+        spr_end();
+        spr_begin(2);
+        spr_ent(0x60, 0xd0, (UWORD)(origin[0] + 80), 0, 0x0ff0, 0xffff);
+        spr_end();
+        apply();
+        shot_only("shot_ham_sprite", aga
+                  ? "HAM8 hold/modify ramp with opaque sprites 0+2 over cells 4-5 on lines $60-$CF: "
+                    "cells 6-19 to the right of the sprites must match the unsprited top/bottom bands"
+                  : "HAM6 hold/modify ramp with opaque sprites 0+2 over cells 4-5 on lines $60-$CF: "
+                    "cells 6-19 to the right of the sprites must match the unsprited top/bottom bands");
+    }
+    /* AGA DPF with non-default BPLCON3 PF2OF + BPLCON4 BPLAM XOR */
+    if (aga) {
+        reset_scene();
+        sc.con0 = res_con0(0, 8) | 0x0400;
+        sc.con2 = 0x0000;                   /* top half: PF1 priority */
+        sc.con3 = 0x1400;                   /* PF2OF=5 (+32 offset) */
+        sc.con4 = 0xa526;                   /* BPLAM XOR $A5 */
+        sc.flags |= SF_PAL256;
+        c20[0] = 0x00; c20[1] = 0x55; c20[2] = 0xaa;
+        for (i = 3; i < 20; i++)
+            c20[i] = (UBYTE)((i * 19 + 5) & 0xff);
+        sc.mod1 = sc.mod2 = (WORD)-fill_cells(8, 1, 20, c20);
+        n = 0;
+        ex[n++] = (UWORD)((0x98 << 8) | 0x07);
+        ex[n++] = 0xfffe;
+        ex[n++] = BPLCON2; ex[n++] = 0x0040; /* bottom half: PF2 priority */
+        ex[n++] = BPLCON3; ex[n++] = 0x1c00; /* PF2OF=7 (+128 offset) */
+        sc.extra = ex;
+        sc.nextra = n;
+        apply();
+        shot_only("shot_aga_dpf_pf2of_bplam", "AGA 8-plane DPF, BPLCON4 BPLAM=$A5 XOR, top half "
+                  "PF1-prio PF2OF=5 (+32), bottom half PF2-prio PF2OF=7 (+128)");
+    } else
+        amt_case("shot_aga_dpf_pf2of_bplam", AMT_ST_SKIP, "AGA DPF PF2OF/BPLAM needs AGA");
+    /* ECS/AGA BRDRBLNK with 0 active bitplanes / no BPL1DAT */
+    if (ecsd) {
+        UWORD save0 = pal32[0];
+        reset_scene();
+        sc.con0 = 0x0201;                   /* 0 bitplanes, COLOR, ECSENA */
+        sc.con3 = 0x0c20;                   /* BRDRBLNK */
+        sc.diwstrt = (UWORD)((0x60 << 8) | 0xa1);
+        sc.diwstop = (UWORD)((0xc0 << 8) | 0xa1);
+        sc.flags |= SF_PAL32 | SF_NOSPR;
+        pal32[0] = 0x0f2a;                  /* bright magenta COLOR00 (must not leak into border) */
+        n = 0;
+        ex[n++] = DMACON; ex[n++] = DMAF_BPLEN;  /* ensure 0 bitplane DMA / no BPL1DAT */
+        sc.extra = ex;
+        sc.nextra = n;
+        apply();
+        shot_only("shot_brdrblnk_nobpl", "ECS/AGA BRDRBLNK with BPU=0, BPLEN=0 (no BPL1DAT) and "
+                  "COLOR00=$0F2A: border stays pure black without COLOR00 preview leak");
+        pal32[0] = save0;
+    } else
+        amt_case("shot_brdrblnk_nobpl", AMT_ST_SKIP, "BRDRBLNK needs ECS Denise or Lisa");
 }
 
 /* ------------------------------------------------------------ frame length */
@@ -2583,6 +3147,8 @@ static void body(void)
     clx_clear_test();
     clx_clxcon2_reset();
     clx_attached();
+    clx_ecs_shres_spr47();
+    clx_aga_subpixel();
     spr_manual();
     spr_vertical();
     diw_h_tests();
@@ -2591,6 +3157,7 @@ static void body(void)
     ddf_tests();
     scroll_tests();
     fmode_tests();
+    fmode_aga_shifter_boundary();
     spr_aga_tests();
     pal_tests();
     id_tests();

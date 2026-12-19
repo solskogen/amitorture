@@ -53,24 +53,30 @@ Amiberry's RTC follows host time, not warped emulated time.
 | case | intent | rule (reference) | a failure usually means |
 |---|---|---|---|
 | `rtc_present` | chip found (ctx: chip), or skip | layout + CD/MODE bit 3 (ADJ 0 on an idle MSM, TIMER EN 1 on a running RP5C01) | - |
-| `rtc_digits_valid` | the running time decodes: BCD digits in range, date exists | data sheet register tables (10-year digit 0-9) | emulator returns non-BCD digits (Amiberry: Y10 = $C for 2026, it encodes year-1900) |
+| `rtc_digits_valid` | the running time decodes: BCD digits in range, date exists | data sheet register tables (10-year digit 0-9) | emulator returns non-BCD digits (e.g. encoding year-1900 so Y10 = $C for 2026) |
 | `rtc_counting` | the seconds digit changes within 2.5 s | 1 Hz counting | clock stopped or not emulated |
 | `rtc_rate` | 3 RTC seconds take 3 s +-5% of colour clock (timing field: ms) | 32.768 kHz time base | RTC runs on a different time base than the emulated machine (host clock while emulation runs slow/fast) |
 | `rtc_ce_rw` (MSM) | CE is read/write (patterns with MASK=1) | MSM CE register | control register not emulated |
 | `rtc_cf_test_clear` (MSM) | CF TEST bit is 0 | MSM CF: TEST must be 0 in normal use | chip left in test mode |
 | `rtc_hold` (MSM) | HOLD=1 at 450 ms after an edge; at 1300 ms the registers are unchanged; after HOLD=0 the held carry is applied once; the next carry keeps its phase (next edge 1850-2150 ms after the first) | MSM CD HOLD | HOLD not emulated (registers keep counting) |
-| `rtc_busy` (MSM) | CD BUSY reads 1 at least once in 1.2 s of continuous polling; absence fails | MSM CD BUSY (carry in progress) | missing carry/BUSY pulse; host-paced emulators must expose the sub-frame oscillator coherently to a running guest rather than swallow its entire pulse during a host frame wait |
+| `rtc_busy` (MSM) | CD BUSY pulses in 1.2 s of continuous polling: requires `clear > 0 && busy > 0 && busy < polls / 2` | MSM CD BUSY (brief carry-in-progress pulse) | missing carry/BUSY pulse or BUSY permanently stuck high; host-paced emulators must expose the sub-frame oscillator coherently rather than swallow the pulse |
 | `rtc_ram_rw` (RP5C01) | mode 10/11 RAM (2 x 13 nibbles) keeps two patterns; restored | RP5C01 RAM blocks | RAM not emulated / mode select wrong |
 | `rtc_leap_counter_rw` (RP5C01) | mode 01 reg B bits 1-0 read/write | RP5C01 leap-year counter | - |
 | `rtc_mode_select` (RP5C01) | MODE bits 1-0 read back | RP5C01 MODE register | - |
 | `rtc_stop` | stopped clock (MSM STOP+REST, RP5C01 TIMER EN=0 + divider reset) does not count for 1.5 s | data sheets | stop not emulated |
-| `rtc_write_readback` | 95-07-14 13:37:42 w5 written while stopped reads back (RP5C01: leap counter too) | counters are read/write | the emulator ignores time writes (Amiberry: RTC = host time) |
+| `rtc_cf_stop_only` (MSM) | CF_STOP without CF_REST stops seconds counting and preserves the counter for 1.5 s, then resumes counting on clear | MSM CF STOP | CF_STOP ignored unless CF_REST is also set, or clears the counters |
+| `rtc_write_readback` | 95-07-14 13:37:42 w5 written while stopped reads back (RP5C01: leap counter too) | counters are read/write | the emulator ignores time writes (e.g. read-only host-time RTC) |
 | `rtc_start_counts` | after start the first carry gives exactly written+1 s | divider reset on start | - |
 | `rtc_roll_minute` / `_hour` / `_day_month` | carries 59 s, 59:59, Apr 30 23:59:59 -> May 1 (W 6 -> 0) | counter chains | carry chain wrong |
 | `rtc_roll_feb28_leap` / `rtc_roll_feb29_leap` / `rtc_roll_feb28_common` | Feb 28 -> 29 (year 24 / leap counter 0), Feb 29 -> Mar 1, Feb 28 -> Mar 1 (year 23 / counter 3) | MSM: year % 4; RP5C01: leap counter | leap-year rule wrong |
+| `rtc_roll_feb28_leap_mismatch_common` / `rtc_roll_feb28_leap_mismatch_leap` (RP5C01) | year 24 with leap counter 3 rolls Feb 28 -> Mar 1; year 01 with leap counter 0 rolls Feb 28 -> Feb 29 | RP5C01 uses the mode-01 leap-year counter, not `year % 4` | emulator checks year % 4 instead of the leap counter |
 | `rtc_roll_year` | Dec 31 23:59:59 year 99 -> 00 Jan 1; RP5C01 leap counter 3 -> 0 | data sheets | - |
 | `rtc_12h_readback` | 15:37:42 written in 12-hour mode reads back as 3 PM (PM bit: MSM H10 b2, RP5C01 H10 b1) | 24/12 bit (MSM CF b2 set with REST=1; RP5C01 mode 01 reg A b0) | 12-hour mode not emulated |
-| `rtc_roll_12h_noon` / `rtc_roll_12h_midnight` | 11:59:59 AM -> 12:00:00 PM; 11:59:59 PM -> 12:00:00 AM next day | MSM6242B: 12-hour sequence 12,1..11 (the OKI sheet only gives H10 0-1 plus PM/AM; the register-compatible Epson RTC-72421 manual ETM17E-02, H10 register: "12-hour clock 12:00 to 11:59, a.m. and p.m."), hour digits 00 invalid. RP5C01: the Ricoh sheet (EK-086-9804, 12/24 select register) gives no hour range, so twelve o'clock as 12 or as 00 (AM 00-11 / PM 20-31, the form chip emulators use) is accepted | 12-hour mode not emulated; on the MSM, an H1 taken from the 24-hour value (Amiberry rtc.cpp) |
+| `rtc_12h_h10_first` | writing H10 before H1 in 12-hour mode across AM/PM and 12/1 transitions (including 9 AM -> 12 PM, 9 PM -> 10 AM) reads back the exact written digits | counters hold H10/H1 independently without clamping transient digit pairs | eager validation corrupts H1/H10 or AM/PM when H10 is written first |
+| `rtc_roll_12h_noon` / `rtc_roll_12h_midnight` | 11:59:59 AM -> 12:00:00 PM; 11:59:59 PM -> 12:00:00 AM next day | MSM6242B: 12-hour sequence 12,1..11 (the OKI sheet only gives H10 0-1 plus PM/AM; the register-compatible Epson RTC-72421 manual ETM17E-02, H10 register: "12-hour clock 12:00 to 11:59, a.m. and p.m."), hour digits 00 invalid. RP5C01: the Ricoh sheet (EK-086-9804, 12/24 select register) gives no hour range, so twelve o'clock as 12 or as 00 (AM 00-11 / PM 20-31, the form chip emulators use) is accepted | 12-hour mode not emulated; on the MSM, an H1 taken from the 24-hour value |
+| `rtc_roll_12h_one` | 12:59:59 AM -> 01:00:00 AM and 12:59:59 PM -> 01:00:00 PM (same day) | 12-hour rollover from 12 to 1 preserving AM/PM | 12-hour rollover advances to 13 or flips AM/PM |
+| `rtc_hold_write` (MSM) | while HOLD=1 across a 1 s boundary, writing weekday survives and the deferred 1 s carry applies on HOLD=0; writing S1 while HOLD=1 sticks on HOLD=0 | MSM CD HOLD write staging | HOLD release discards written digits or drops the deferred carry |
+| `rtc_banked_year_roll` (RP5C01) | switch to bank 1 (and bank 2) before Dec 31 23:59:59 -> Jan 1 00:00:00; bank-1 leap counter increments (3 -> 0) and bank-2 RAM stays intact while time rolls over in the background | RP5C01 banks share the running clock | banked reads fail to advance the clock or corrupt bank-2 RAM |
 | `rtc_30s_adj_down` / `rtc_30s_adj_up` (MSM) | CD 30-s ADJ at :20 -> :00, at :40 -> next minute :00; ADJ self-clears | MSM CD ADJ | - |
 | `rtc_restored` | after the restore the clock shows saved time + elapsed (+-1 s); untestable if writes are ignored | (safety self-check) | the machine was left with a wrong time |
 
@@ -97,7 +103,7 @@ Amiberry's RTC follows host time, not warped emulated time.
 | `pcmcia_owner` | common memory block 0 and block total-1 carry the CONTRACT section 11 signature (proposed kind 4 = PCMCIA SRAM); skip if unsigned or if the card is in the exec memory list | CONTRACT section 11 | size / address decoding of common memory wrong |
 | `pcmcia_cis_size` | CIS size = signed medium size | - | CIS generated for a different size |
 | `pcmcia_common_rw` | owned and WR=1 only: up to 64 KB from first_free written and verified with long, word and byte accesses; end signature intact | SRAM card | common memory path broken / aliasing |
-| `pcmcia_status_change` | needs host request `pcmcia` {"op":"eject"/"insert"} (not in CONTRACT section 13 yet: untestable until the runner supports it): eject drops CCDET and latches IRQ b6 | Gayle card detect | - |
+| `pcmcia_status_change` | needs host request `pcmcia` {"op":"eject"/"insert"}: eject drops CCDET, latches `$DA9000` IRQ b6, and unmaps CIS/common memory; reinsertion restores CCDET, latches `$DA9000` IRQ b6 again, and restores CIS/common memory | Gayle card detect & PCMCIA bank mapping | CCDET/IRQ latch missing on eject or reinsert, or CIS/common memory stays mapped while ejected / fails to remap on reinsert |
 
 ## Akiko (CD32)
 

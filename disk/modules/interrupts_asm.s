@@ -35,6 +35,7 @@
 	xdef	_ir_do_movesr,_ir_after_movesr
 	xdef	_ir_do_andisr,_ir_after_andisr
 	xdef	_ir_do_ccr,_ir_after_ccr
+	xdef	_ir_sr_stubs,_ir_sr_after
 	xdef	_ir_do_chain,_ir_chain_start,_ir_chain_end,_ir_chain_t1,_ir_chain_t2,_ir_chain_t3
 	xdef	_ir_do_movem,_ir_movem_start,_ir_movem_end,_ir_movem_t1,_ir_movem_t2
 	xdef	_ir_st1,_ir_st2,_ir_st3,_ir_st_soft,_ir_st_cia,_ir_st_l2,_ir_st_vb
@@ -302,6 +303,49 @@ _ir_after_ccr:
 	move.w	#$2000,sr
 	rts
 
+; Hot-loop SR lowering stubs across levels 1..6 for MOVE/ANDI/EORI #imm,SR.
+; Each raises INTREQ while masked at SR mask=level, settles, RAISES SR to
+; $2700 (must fire 0 spurious IRQs), then lowers SR to level-1: the pending
+; IRQ must be taken at exact boundary ir_sra_* before the next NOP.
+SRLOW	macro
+ir_sr_\1:
+	move.w	#$2000+(\2<<8),sr
+	move.w	#$8000+\3,INTREQ
+	bsr	_ir_settle
+	move.w	#$2700,sr
+	nop
+	nop
+	nop
+	nop
+	\4	#\5,sr
+ir_sra_\1:
+	nop
+	nop
+	nop
+	nop
+	move.w	#$2700,sr
+	rts
+	endm
+
+	SRLOW	1m,1,$0004,move.w,$2000
+	SRLOW	1a,1,$0004,andi.w,$f8ff
+	SRLOW	1e,1,$0004,eori.w,$0700
+	SRLOW	2m,2,$0008,move.w,$2100
+	SRLOW	2a,2,$0008,andi.w,$f9ff
+	SRLOW	2e,2,$0008,eori.w,$0600
+	SRLOW	3m,3,$0010,move.w,$2200
+	SRLOW	3a,3,$0010,andi.w,$faff
+	SRLOW	3e,3,$0010,eori.w,$0500
+	SRLOW	4m,4,$0080,move.w,$2300
+	SRLOW	4a,4,$0080,andi.w,$fbff
+	SRLOW	4e,4,$0080,eori.w,$0400
+	SRLOW	5m,5,$0800,move.w,$2400
+	SRLOW	5a,5,$0800,andi.w,$fcff
+	SRLOW	5e,5,$0800,eori.w,$0300
+	SRLOW	6m,6,$2000,move.w,$2500
+	SRLOW	6a,6,$2000,andi.w,$fdff
+	SRLOW	6e,6,$2000,eori.w,$0200
+
 ; ---------------------------------------------------------------- chains
 ; ADDQ chain: at an interrupt, D0 == number of ADDQs executed, so
 ; D0 == (PC - start) / 2 inside the chain. Loops until _ir_snapdone.
@@ -477,6 +521,20 @@ _ir_win:
 _ir_logp:	dc.l	_ir_log
 _ir_lat_p:	dc.l	_ir_lat_buf
 	xdef	_ir_lat_p
+_ir_sr_stubs:
+	dc.l	ir_sr_1m,ir_sr_1a,ir_sr_1e
+	dc.l	ir_sr_2m,ir_sr_2a,ir_sr_2e
+	dc.l	ir_sr_3m,ir_sr_3a,ir_sr_3e
+	dc.l	ir_sr_4m,ir_sr_4a,ir_sr_4e
+	dc.l	ir_sr_5m,ir_sr_5a,ir_sr_5e
+	dc.l	ir_sr_6m,ir_sr_6a,ir_sr_6e
+_ir_sr_after:
+	dc.l	ir_sra_1m,ir_sra_1a,ir_sra_1e
+	dc.l	ir_sra_2m,ir_sra_2a,ir_sra_2e
+	dc.l	ir_sra_3m,ir_sra_3a,ir_sra_3e
+	dc.l	ir_sra_4m,ir_sra_4a,ir_sra_4e
+	dc.l	ir_sra_5m,ir_sra_5a,ir_sra_5e
+	dc.l	ir_sra_6m,ir_sra_6a,ir_sra_6e
 
 	section	.bss,bss
 _ir_log:	ds.b	32*LOGN

@@ -565,20 +565,30 @@ int main(void) {
 enum { AMT_ST_PASS, AMT_ST_FAIL, AMT_ST_SKIP, AMT_ST_UNTESTABLE };
 #define G_IRQ 0
 #define G_CS 1
-static int card_is_ram, stage, insert_ack, present, status;
-static ULONG ms;
+#define COMMON 0x100
+static int card_is_ram, card_owned, stage, insert_ack, present, status, ins_irq, cis_ok;
+static ULONG ms, cis_dev_idx;
+static UBYTE irq_latch;
 static UBYTE hw_rd8(ULONG addr) {
-    return addr == G_IRQ ? (stage ? 0x40 : 0) : (stage == 2 && present ? 0x40 : 0);
+    if (addr == G_IRQ) return irq_latch;
+    if (addr == G_CS) return (stage == 0 || (stage == 2 && present)) ? 0x40 : 0;
+    return stage == 1 ? 0xff : (UBYTE)(0x20 + (addr & 7));
 }
-static void hw_wr8(ULONG addr, UBYTE v) { (void)addr; (void)v; }
+static UBYTE attr(ULONG i) {
+    if (stage == 1) return 0xff;
+    return cis_ok ? (UBYTE)(0x01 + i) : 0xee;
+}
+static void hw_wr8(ULONG addr, UBYTE v) {
+    if (addr == G_IRQ) irq_latch &= v;
+}
 static ULONG amt_secs(ULONG n) { return n; }
 static ULONG amt_ticks(void) { ms = 0; return 0; }
 static ULONG mh_ms_since(ULONG t) { (void)t; return ms += 1000; }
 static void amt_watchdog_kick(void) {}
 static int amt_request(const char *kind, const char *tag, const char *args, ULONG secs) {
     (void)kind; (void)args; (void)secs;
-    if (!strcmp(tag, "eject")) { stage = 1; return 1; }
-    stage = 2; return insert_ack;
+    if (!strcmp(tag, "eject")) { stage = 1; irq_latch = 0x40; return 1; }
+    stage = 2; if (ins_irq) irq_latch = 0x40; return insert_ack;
 }
 static void amt_case(const char *id, int st, const char *why) { (void)id; (void)why; status = st; }
 static void amt_case_open(const char *id, int st) { amt_case(id, st, 0); }
@@ -586,14 +596,17 @@ static void amt_case_close(void) {}
 static void json_obj(const char *k) { (void)k; }
 static void json_obj_end(void) {}
 static void json_str(const char *k, const char *v) { (void)k; (void)v; }
+static void json_int(const char *k, long v) { (void)k; (void)v; }
 static void json_hexn(const char *k, ULONG v, int n) { (void)k; (void)v; (void)n; }
 """
         source += function((MODULES / "misc_hw_gayle.c").read_text(), "t_status_change")
         source += r"""
 int main(void) {
-    stage = 0; insert_ack = present = 1; t_status_change(); assert(status == AMT_ST_PASS);
-    stage = 0; insert_ack = 0; present = 1; t_status_change(); assert(status == AMT_ST_FAIL);
-    stage = 0; insert_ack = 1; present = 0; t_status_change(); assert(status == AMT_ST_FAIL);
+    card_owned = 1; cis_dev_idx = 0;
+    stage = 0; irq_latch = 0; insert_ack = present = ins_irq = cis_ok = 1; t_status_change(); assert(status == AMT_ST_PASS);
+    stage = 0; irq_latch = 0; insert_ack = 0; present = ins_irq = cis_ok = 1; t_status_change(); assert(status == AMT_ST_FAIL);
+    stage = 0; irq_latch = 0; insert_ack = 1; present = 0; ins_irq = cis_ok = 1; t_status_change(); assert(status == AMT_ST_FAIL);
+    stage = 0; irq_latch = 0; insert_ack = present = cis_ok = 1; ins_irq = 0; t_status_change(); assert(status == AMT_ST_FAIL);
     return 0;
 }
 """

@@ -117,63 +117,58 @@ static ULONG __attribute__((unused)) cia_beam(ULONG *hp)
 }
 
 /* Monotonic colour-clock counter that works both when VERTB is running
- * (tracks amt_frames across long gaps between calls) AND when VERTB is
- * masked or not yet installed (tracks VPOSR/VHPOSR beam wraps directly,
- * e.g. at SR=$2700 during bare_super() cia_save/cia_restore). */
-static ULONG cia_now_frames __attribute__((unused));
-static ULONG cia_now_amt_f __attribute__((unused));
+ * (tracks amt_frames across long gaps between calls without masking
+ * interrupts) AND when VERTB is masked or not yet installed (tracks
+ * VPOSR/VHPOSR beam wraps directly, e.g. at SR=$2700 during bare_super()
+ * cia_save/cia_restore). */
+static ULONG cia_now_f_off __attribute__((unused));
+static ULONG cia_now_masked_f __attribute__((unused));
 static ULONG cia_now_lastv __attribute__((unused));
 static ULONG cia_last_now __attribute__((unused));
-static UBYTE cia_now_init __attribute__((unused));
-static UBYTE cia_now_ahead __attribute__((unused));
+static UBYTE cia_now_in_masked __attribute__((unused));
 
 static ULONG __attribute__((unused)) cia_now(void)
 {
-    ULONG f, df, v, h, t;
-    UWORD rq, sr;
+    ULONG f, v, h, t;
+    UWORD rq;
     ULONG lines = amt_probe_result.pal ? 313 : 263;
-    sr = amt_get_sr();
-    amt_set_sr(sr | 0x0700);
-    f = amt_frames_now();
-    v = cia_beam(&h);
-    rq = CREG(R_INTREQR);
-    if (!cia_now_init) {
-        cia_now_init = 1;
-        cia_now_amt_f = f;
-        cia_now_frames = f;
-        cia_now_ahead = 0;
-        if ((rq & 0x0020) && v < lines / 2) {
-            cia_now_frames++;
-            cia_now_ahead = 1;
+    if ((amt_get_sr() & 0x0700) < 0x0300 && (CREG(R_INTENAR) & 0x4020) == 0x4020) {
+        ULONG f1, f2;
+        do {
+            f1 = amt_frames_now();
+            rq = CREG(R_INTREQR);
+            v = cia_beam(&h);
+            f2 = amt_frames_now();
+        } while (f1 != f2);
+        if ((rq & 0x0020) && v < lines / 2)
+            f1++;
+        if (cia_now_in_masked) {
+            if (v + 100 < cia_now_lastv)
+                cia_now_masked_f++;
+            if ((LONG)(cia_now_masked_f - (f1 + cia_now_f_off)) > 0)
+                cia_now_f_off = cia_now_masked_f - f1;
+            cia_now_in_masked = 0;
         }
+        f = f1 + cia_now_f_off;
     } else {
-        df = f - cia_now_amt_f;
-        cia_now_amt_f = f;
-        if (df) {
-            if (cia_now_ahead) {
-                df--;
-                cia_now_ahead = 0;
-            }
-            cia_now_frames += df;
-            if ((rq & 0x0020) && v < lines / 2) {
-                cia_now_frames++;
-                cia_now_ahead = 1;
-            }
+        rq = CREG(R_INTREQR);
+        v = cia_beam(&h);
+        if (!cia_now_in_masked) {
+            cia_now_masked_f = amt_frames_now() + cia_now_f_off;
+            if ((rq & 0x0020) && v < lines / 2)
+                cia_now_masked_f++;
+            cia_now_in_masked = 1;
         } else if (v + 100 < cia_now_lastv) {
-            cia_now_frames++;
-            if (rq & 0x0020)
-                cia_now_ahead = 1;
-        } else if (!(rq & 0x0020)) {
-            cia_now_ahead = 0;
+            cia_now_masked_f++;
         }
+        f = cia_now_masked_f;
     }
     cia_now_lastv = v;
-    t = (cia_now_frames * lines + v) * 227UL + h;
+    t = (f * lines + v) * 227UL + h;
     if ((LONG)(t - cia_last_now) < 0)
         t = cia_last_now;
     else
         cia_last_now = t;
-    amt_set_sr(sr);
     return t;
 }
 
