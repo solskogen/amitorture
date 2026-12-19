@@ -41,6 +41,7 @@ void  mem_movem_ld(ULONG addr, ULONG *out14, ULONG word);
 ULONG mem_tas(ULONG addr, ULONG ccr);
 void  mem_bench(ULONG addr, ULONG passes, ULONG mode);
 ULONG mem_crc(ULONG crc, ULONG addr, ULONG len, ULONG longs, const ULONG *tab);
+void  mem_rom_movem_w(ULONG addr, ULONG *out13);
 /* memory_020.s */
 ULONG mem_cas(ULONG addr, ULONG size, ULONG *dc, ULONG du, ULONG ccr);
 ULONG mem_cas2(ULONG *addr2, ULONG *dc2, const ULONG *du2, ULONG size, ULONG ccr);
@@ -868,6 +869,89 @@ static void t_rom_write(void)
     amt_case("rom_write", AMT_ST_PASS, 0);
 }
 
+static ULONG rom_mw_addr, rom_mw_exp[13], rom_mw_got[13];
+static int rom_mw_bad;
+
+static ULONG rom_mw_cb(ULONG it)
+{
+    int i;
+    (void)it;
+    mem_rom_movem_w(rom_mw_addr, rom_mw_got);
+    for (i = 0; i < 13; i++)
+        if (rom_mw_got[i] != rom_mw_exp[i]) {
+            rom_mw_bad = i;
+            return 1;
+        }
+    return 0;
+}
+
+static void t_rom_movem_w_hot(void)
+{
+    static const char *const rnames[13] = {
+        "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "a1", "a2", "a3", "a4", "a5"
+    };
+    ULONG base = amt_probe_result.rom_base, size = rom_size(), off, found = 0, fallback = 0;
+    long hot;
+    int i;
+    if (base < 0xe00000UL || base >= 0x1000000UL) {
+        amt_case("rom_movem_w_hot", AMT_ST_UNTESTABLE, "ROM base from the probe is not in $E00000-$FFFFFF");
+        return;
+    }
+    for (off = 0; off + 26 <= size; off += 2) {
+        int dp = 0, dn = 0, ap = 0, an = 0;
+        for (i = 0; i < 13; i++) {
+            UWORD w = (UWORD)mem_rd(base + off + (ULONG)(2 * i), 2);
+            if (i < 8) {
+                if (w & 0x8000) dn = 1; else dp = 1;
+            } else {
+                if (w & 0x8000) an = 1; else ap = 1;
+            }
+        }
+        if ((dp || ap) && (dn || an) && !fallback)
+            fallback = base + off;
+        if (dp && dn && ap && an) {
+            found = base + off;
+            break;
+        }
+    }
+    if (!found)
+        found = fallback;
+    if (!found) {
+        amt_case("rom_movem_w_hot", AMT_ST_UNTESTABLE,
+                 "no Kickstart ROM window contains both positive (< $8000) and negative (>= $8000) words");
+        return;
+    }
+    rom_mw_addr = found;
+    for (i = 0; i < 13; i++)
+        rom_mw_exp[i] = (ULONG)(LONG)(WORD)mem_rd(found + (ULONG)(2 * i), 2);
+    rom_mw_bad = -1;
+    hot = amt_hot_checked(rom_mw_cb, amt_hot_reps(), 0, 0);
+    if (hot < 0) {
+        amt_case("rom_movem_w_hot", AMT_ST_PASS, 0);
+        return;
+    }
+    amt_case_open("rom_movem_w_hot", AMT_ST_FAIL);
+    json_obj("in");
+    json_str("op", "movem.w (a0),d0-d7/a1-a5");
+    json_hex("addr", found);
+    json_str("reg", rnames[rom_mw_bad]);
+    json_hexn("raw_word", mem_rd(found + (ULONG)(2 * rom_mw_bad), 2), 4);
+    json_obj_end();
+    json_obj("expect");
+    json_hex("value", rom_mw_exp[rom_mw_bad]);
+    json_obj_end();
+    json_obj("got");
+    json_hex("value", rom_mw_got[rom_mw_bad]);
+    json_obj_end();
+    json_obj("ctx");
+    json_str("cpu", amt_probe_result.cpu);
+    json_int("hot_iteration", hot);
+    json_obj_end();
+    json_str("why", "PRM MOVEM.W memory-to-register: each word read from Kickstart ROM must be sign-extended "
+                    "to 32 bits in every data and address register on every iteration");
+    amt_case_close();
+}
+
 /* ------------------------------------------------------------ custom */
 static void t_custom(void)
 {
@@ -959,5 +1043,6 @@ void amt_run_memory(void)
     }
     t_rom_read();
     t_rom_write();
+    t_rom_movem_w_hot();
     t_custom();
 }

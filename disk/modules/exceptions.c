@@ -1766,6 +1766,11 @@ static void t_rte(void)
         rin("fv", fw);
         xrun(A(xs_rte));
         rexc(14, 0x2700, IS010 ? 0xfff1 : 0xffff, A(xs_rte_at), 0, 0, X_NOSIZE);
+        /* _xs_rte pushes 8 zero words (16 B) + safe format-$0 frame (8 B) +
+         * bad frame (8 B) = 32 B before RTE; vector 14 must leave the bad
+         * frame intact and push an 8 B format-$0 frame -> ssp_delta == 40. */
+        if (xr_vec == 14)
+            rcmp("ssp_delta", 40, xr_spbase - xr_ssp, T_INT);
         rend();
     }
     kend("rte_format_invalid");
@@ -1819,12 +1824,15 @@ static void t_berr(void)
             if (fmt != 10)
                 rcmp("format", 11, fmt, T_INT);
             fa = frl(xr_frame, 8);
+            rcmp("ssw", 0x0145, xr_frame[5] & 0x01f7, T_H4);
         } else if (fam == 4) {
             rcmp("format", 7, fmt, T_INT);
             fa = frl(xr_frame, 10);
+            rcmp("ssw", 0x0105, xr_frame[6] & 0x057f, T_H4);
         } else {
             rcmp("format", 4, fmt, T_INT);
             fa = frl(xr_frame, 4);
+            rcmp("fslw", 0x01050020UL, frl(xr_frame, 6) & 0x01e70030UL, T_H8);
         }
         rcmp("fv_offset", 0x008, xr_frame[3] & 0xfff, T_H4);
         rcmp("fault_addr", addr, fa, T_H8);

@@ -27,7 +27,7 @@
 ;
 	xdef	_mm_run,_mm_stub_table,_mm_old,_mm_active,_mm_hook
 	xdef	_mm_cfg,_mm_orig,_mm_fam,_mm_in,_mm_out,_mm_vec,_mm_nlog,_mm_log
-	xdef	_mm_usp,_mm_now
+	xdef	_mm_usp,_mm_usp_out,_mm_sp0,_mm_now
 	xdef	_mm_save_orig,_mm_restore_orig,_mm_read_now
 	xdef	_mm_pflusha,_mm_nop
 	xdef	_p30_ptest,_p30_an,_p30_pload,_p30_pflush,_p30_dclr
@@ -35,13 +35,22 @@
 	xdef	_p40_cpushl_dc
 	xdef	_mm_moves_get,_mm_moves_put
 	xdef	_mm_setreg,_mm_user_get,_mm_trap1,_mm_divz
+	xdef	_mm_cold_exc_frame,_mm_cold_trap1
 	xdef	_sn_rd,_sn_rd_at,_sn_wr,_sn_wr_at,_sn_addq,_sn_addq_at
 	xdef	_sn_rdpi,_sn_rdpi_at,_sn_wrpi,_sn_wrpi_at
 	xdef	_sn_urd,_sn_urd_at,_sn_uwr,_sn_uwr_at
+	xdef	_sn_usppi,_sn_usppi_at,_sn_usppd,_sn_usppd_at
+	xdef	_sn_uodd,_sn_uodd_at,_sn_uodd_tgt
+	xdef	_sn_brdb,_sn_brdb_at,_sn_brdw,_sn_brdw_at,_sn_brdl,_sn_brdl_at
+	xdef	_sn_bwrb,_sn_bwrb_at,_sn_bwrw,_sn_bwrw_at,_sn_bwrl,_sn_bwrl_at
+	xdef	_sn_burd,_sn_burd_at,_sn_bmwr,_sn_bmwr_at,_sn_bmrd,_sn_bmrd_at
+	xdef	_sn_bm16r,_sn_bm16r_at,_sn_bm16w,_sn_bm16w_at,_sn_bjsr,_sn_bjsr_at
+	xdef	_sn_dtt_wp_live,_sn_dtt_wp_live_at
 	xdef	_sn_moves_wr,_sn_moves_wr_at
 	xdef	_sn_plpar,_sn_plpar_at,_sn_plpaw,_sn_plpaw_at
 	xdef	_sn_cfg_rp,_sn_cfg_rp_at,_sn_cfg_tc,_sn_cfg_tc_at
 	xdef	_sn_load_rp30,_sn_tas,_sn_tas_at
+	xdef	_sn_casb,_sn_casb_at,_sn_casw,_sn_casw_at,_sn_casl,_sn_casl_at
 
 MLOGMAX	equ	6
 LOGSZ	equ	100			; vec.w, hsr.w, ssp.l, 46 frame words
@@ -86,6 +95,8 @@ _mm_run:
 	move.l	d0,mm_sfc_save		; SFC/DFC: put back in mm_cont)
 	dc.w	$4e7a,$0001		; movec dfc,d0
 	move.l	d0,mm_dfc_save
+	dc.w	$4e7a,$0801		; movec vbr,d0
+	move.l	d0,mm_vbr_save
 	clr.w	_mm_vec
 	clr.w	_mm_nlog
 	btst	#0,_mm_cfg+R_FLAGS+3
@@ -93,6 +104,7 @@ _mm_run:
 	bsr	mm_enable
 .noen:	move.w	#1,_mm_active
 	pea	mm_ret(pc)
+	move.l	sp,_mm_sp0		; SSP inside fn before any exception
 	move.l	mm_fn,-(sp)
 	movem.l	_mm_in,d0-d7/a0-a6
 	rts				; -> fn, which returns to mm_ret
@@ -101,8 +113,12 @@ mm_ret:
 mm_cont:
 	move.w	#$2700,sr
 	clr.w	_mm_active
+	move.l	usp,a1
+	move.l	a1,_mm_usp_out		; USP at snippet exit/abort
 	move.l	mm_save_sp,sp
 	bsr	mm_disable
+	move.l	mm_vbr_save,d0
+	dc.w	$4e7b,$0801		; movec d0,vbr
 	move.l	mm_usp_save,a1
 	move.l	a1,usp
 	move.l	mm_sfc_save,d0
@@ -549,12 +565,16 @@ _mm_setreg:
 	bne.s	.s40
 	cmp.w	#5,d1
 	blo.s	.s30
+	cmp.w	#7,d1
+	beq.s	.vbr30
 	move.l	d0,a0			; CRP/SRP: a0 -> 64-bit root pointer
 	cmp.w	#5,d1
 	beq.s	.crp
 	dc.w	$f010,$4900		; pmovefd (a0),srp
 	rts
 .crp:	dc.w	$f010,$4d00		; pmovefd (a0),crp
+	rts
+.vbr30:	dc.w	$4e7b,$0801		; movec d0,vbr
 	rts
 .s30:	tst.w	d1
 	bne.s	.t0
@@ -570,7 +590,7 @@ _mm_setreg:
 	add.w	d1,d1
 	move.w	.tab(pc,d1.w),d1
 	jmp	.tab(pc,d1.w)
-.tab:	dc.w	.tc-.tab,.d0-.tab,.d1-.tab,.i0-.tab,.i1-.tab,.u-.tab,.s-.tab
+.tab:	dc.w	.tc-.tab,.d0-.tab,.d1-.tab,.i0-.tab,.i1-.tab,.u-.tab,.s-.tab,.vbr-.tab
 .tc:	dc.w	$4e7b,$0003		; movec d0,tc
 	bra.s	.o
 .d0:	dc.w	$4e7b,$0006		; movec d0,dtt0
@@ -584,6 +604,8 @@ _mm_setreg:
 .u:	dc.w	$4e7b,$0806		; movec d0,urp
 	bra.s	.o
 .s:	dc.w	$4e7b,$0807		; movec d0,srp
+	bra.s	.o
+.vbr:	dc.w	$4e7b,$0801		; movec d0,vbr
 .o:	nop
 	rts
 
@@ -610,6 +632,53 @@ _mm_divz:
 	divu.w	d1,d0
 	rts
 
+; 68060 cold copyback exception frame check:
+; UWORD mm_cold_exc_frame(ULONG line16)
+; Vector 33 must point to _mm_cold_trap1. Zeroes the 16-byte line, pushes &
+; invalidates caches so the line is cold, sets TC=$0100 (E=0, DCO=copyback)
+; and CACR=$80008000 (EDC|EIC), stacks a TRAP #1 frame onto line16+8..+15,
+; restores SP without touching the line, executes CINVL DC,(a0) (invalidate
+; WITHOUT push), restores TC/CACR, and reads the format/vector word at +14.
+_mm_cold_trap1:
+	move.l	a6,sp
+	jmp	(a5)
+_mm_cold_exc_frame:
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.w	sr,-(sp)
+	move.w	#$2700,sr
+	move.l	2+44+4(sp),a0		; 16-byte aligned scratch line
+	dc.w	$4e7a,$2003		; movec tc,d2
+	dc.w	$4e7a,$3002		; movec cacr,d3
+	clr.l	(a0)
+	clr.l	4(a0)
+	clr.l	8(a0)
+	clr.l	12(a0)
+	nop
+	dc.w	$f478			; cpusha dc
+	nop
+	dc.w	$f4d8			; cinva bc (cold DC + clean IC)
+	nop
+	move.l	#$00000100,d0		; TC: E=0, DCO=01 (copyback)
+	dc.w	$4e7b,$0003		; movec d0,tc
+	move.l	#$80008000,d0		; CACR: EDC|EIC
+	dc.w	$4e7b,$0002		; movec d0,cacr
+	nop
+	move.l	sp,a6
+	lea	16(a0),sp
+	lea	.after(pc),a5
+	trap	#1
+.after:	nop
+	dc.w	$f448			; cinvl dc,(a0) (invalidate without push)
+	nop
+	dc.w	$4e7b,$2003		; movec d2,tc
+	dc.w	$4e7b,$3002		; movec d3,cacr
+	nop
+	moveq	#0,d0
+	move.w	14(a0),d0		; format/vector word ($0084) in RAM
+	move.w	(sp)+,sr
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
 ; ------------------------------------------------------------------ snippets
 ; Inputs in registers (mm_in), _at = the instruction under test.
 _sn_rd:
@@ -633,8 +702,28 @@ _sn_wrpi_at:
 	move.l	d1,(a0)+
 	rts
 _sn_tas:
+	nop
 _sn_tas_at:
 	dc.w	$4ad0			; tas (a0)
+	nop
+	rts
+_sn_casb:
+	nop
+_sn_casb_at:
+	dc.w	$0ad0,$0040		; cas.b d0,d1,(a0)
+	nop
+	rts
+_sn_casw:
+	nop
+_sn_casw_at:
+	dc.w	$0cd0,$0040		; cas.w d0,d1,(a0)
+	nop
+	rts
+_sn_casl:
+	nop
+_sn_casl_at:
+	dc.w	$0ed0,$0040		; cas.l d0,d1,(a0)
+	nop
 	rts
 ; user mode: USP = mm_usp, then the access, then TRAP #0 (vector 32) ends
 _sn_urd:
@@ -650,6 +739,128 @@ _sn_uwr:
 	andi.w	#$dfff,sr
 _sn_uwr_at:
 	move.l	d1,(a0)
+	trap	#0
+; user-mode (A7)+ and -(A7) fault resume, and odd-PC JMP right after resume
+_sn_usppi:
+	move.l	_mm_usp,a6
+	move.l	a6,usp
+	andi.w	#$dfff,sr
+_sn_usppi_at:
+	move.w	(a7)+,d0
+	move.l	a7,d7
+	trap	#0
+_sn_usppd:
+	move.l	_mm_usp,a6
+	move.l	a6,usp
+	andi.w	#$dfff,sr
+_sn_usppd_at:
+	move.w	-(a7),d0
+	move.l	a7,d7
+	trap	#0
+_sn_uodd:
+	move.l	_mm_usp,a6
+	move.l	a6,usp
+	andi.w	#$dfff,sr
+_sn_uodd_at:
+	move.w	-(a7),d0
+	jmp	(a0)
+	cnop	0,2
+_sn_uodd_tgt:
+	dc.w	$4afc,$4afc
+; hardware bus error snippets (NOP around faulting ops so 040 WB1-WB3 don't
+; carry live stack writes from mm_run)
+_sn_brdb:
+	nop
+_sn_brdb_at:
+	move.b	(a0),d0
+	nop
+	rts
+_sn_brdw:
+	nop
+_sn_brdw_at:
+	move.w	(a0),d0
+	nop
+	rts
+_sn_brdl:
+	nop
+_sn_brdl_at:
+	move.l	(a0),d0
+	nop
+	rts
+_sn_bwrb:
+	nop
+_sn_bwrb_at:
+	move.b	d1,(a0)
+	nop
+	rts
+_sn_bwrw:
+	nop
+_sn_bwrw_at:
+	move.w	d1,(a0)
+	nop
+	rts
+_sn_bwrl:
+	nop
+_sn_bwrl_at:
+	move.l	d1,(a0)
+	nop
+	rts
+_sn_burd:
+	move.l	_mm_usp,a6
+	move.l	a6,usp
+	nop
+	andi.w	#$dfff,sr
+_sn_burd_at:
+	move.l	(a0),d0
+	nop
+	trap	#0
+_sn_bmwr:
+	dc.w	$4e7b,$2001		; movec d2,dfc
+	nop
+_sn_bmwr_at:
+	dc.w	$0e90,$1800		; moves.l d1,(a0)
+	nop
+	rts
+_sn_bmrd:
+	dc.w	$4e7b,$2000		; movec d2,sfc
+	nop
+_sn_bmrd_at:
+	dc.w	$0e90,$0000		; moves.l (a0),d0
+	nop
+	rts
+_sn_bm16r:
+	nop
+_sn_bm16r_at:
+	dc.w	$f620,$9000		; move16 (a0)+,(a1)+
+	nop
+	rts
+_sn_bm16w:
+	nop
+_sn_bm16w_at:
+	dc.w	$f621,$8000		; move16 (a1)+,(a0)+
+	nop
+	rts
+_sn_bjsr:
+	nop
+_sn_bjsr_at:
+	jsr	(a0)
+	nop
+	rts
+; 040/060 live DTT0 W=0 -> W=1 flip (user write #1 warms writable user DTT0,
+; TRAP #1 returns in supervisor mode via hook_soft, MOVEC sets DTT0 W=1 with
+; no PFLUSH, user write #2 must fault)
+_sn_dtt_wp_live:
+	move.l	_mm_usp,a6
+	move.l	a6,usp
+	andi.w	#$dfff,sr
+	move.l	d1,(a0)
+	trap	#1
+	nop
+	dc.w	$4e7b,$2006		; movec d2,dtt0
+	nop
+	andi.w	#$dfff,sr
+_sn_dtt_wp_live_at:
+	move.l	d3,(a0)
 	trap	#0
 ; moves.l d1,(a0) with DFC = d2
 _sn_moves_wr:
@@ -889,6 +1100,8 @@ _mm_out:	ds.l	15
 _mm_old:	ds.l	64
 _mm_hook:	ds.l	1
 _mm_usp:	ds.l	1
+_mm_usp_out:	ds.l	1
+_mm_sp0:	ds.l	1
 _p30_an:	ds.l	1
 mm_fn:		ds.l	1
 mm_save_sp:	ds.l	1
@@ -896,6 +1109,7 @@ mm_cacr_save:	ds.l	1
 mm_usp_save:	ds.l	1
 mm_sfc_save:	ds.l	1
 mm_dfc_save:	ds.l	1
+mm_vbr_save:	ds.l	1
 _mm_log:	ds.b	LOGSZ*MLOGMAX
 _mm_fam:	ds.w	1
 _mm_vec:	ds.w	1

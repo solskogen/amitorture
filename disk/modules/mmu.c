@@ -42,7 +42,7 @@ struct mm_regs {
 struct mlog { UWORD vec, hsr; ULONG ssp; UWORD f[46]; };
 extern struct mm_regs mm_cfg, mm_orig, mm_now;
 extern volatile UWORD mm_fam, mm_vec, mm_nlog, mm_active;
-extern volatile ULONG mm_in[15], mm_out[15], mm_old[64], mm_usp, p30_an;
+extern volatile ULONG mm_in[15], mm_out[15], mm_old[64], mm_usp, mm_usp_out, mm_sp0, p30_an;
 extern ULONG (*volatile mm_hook)(ULONG idx);
 extern volatile struct mlog mm_log[6];
 extern const ULONG mm_stub_table[62];
@@ -68,10 +68,17 @@ void mm_setreg(ULONG which, ULONG val);
 ULONG mm_user_get(ULONG addr);
 void mm_trap1(void);
 void mm_divz(void);
+UWORD mm_cold_exc_frame(ULONG line16);
+void mm_cold_trap1(void);
 #define SN(n) extern UBYTE sn_##n[], sn_##n##_at[]
 SN(rd); SN(wr); SN(addq); SN(rdpi); SN(wrpi); SN(urd); SN(uwr); SN(moves_wr);
+SN(usppi); SN(usppd); SN(uodd);
+SN(brdb); SN(brdw); SN(brdl); SN(bwrb); SN(bwrw); SN(bwrl);
+SN(burd); SN(bmwr); SN(bmrd); SN(bm16r); SN(bm16w); SN(bjsr);
+SN(dtt_wp_live);
 SN(plpar); SN(plpaw); SN(cfg_rp); SN(cfg_tc); SN(tas);
-extern UBYTE sn_load_rp30[];
+SN(casb); SN(casw); SN(casl);
+extern UBYTE sn_load_rp30[], sn_uodd_tgt[];
 
 #define A(x) ((ULONG)(x))
 #define VL(a) (*(volatile ULONG *)(a))
@@ -516,6 +523,7 @@ static void hook_soft(void)
 #define RG_ITT1 4
 #define RG_URP  5     /* 030 CRP (value = address of the 64-bit root pointer) */
 #define RG_SRP  6
+#define RG_VBR  7
 struct op { ULONG a, v, r, r2; UBYTE k, fc; };
 #define MAXOPS 500
 static struct op ops[MAXOPS];
@@ -612,21 +620,28 @@ static ULONG *find_desc(ULONG la, int *lev)
             if (l == C3.nl - 1 || (e[0] & 3) < 2)
                 return e;
             t = tad30(e);
+            if (t < tlo || t >= thi)
+                return e;
         }
     } else {
-        ULONG root = (mm_cfg.srp[0] & ~0x1ffUL), *re, *pe, pt;
+        ULONG root = (mm_cfg.srp[0] & ~0x1ffUL), *re, *pe, pt, next;
         *lev = 0;
-        if (!root)
+        if (!root || root < tlo || root >= thi)
             return 0;
         re = (ULONG *)root + (la >> 25);
         if (!(*re & 2))
             return re;
+        next = *re & ~0x1ffUL;
+        if (next < tlo || next >= thi)
+            return re;
         *lev = 1;
-        pe = (ULONG *)(*re & ~0x1ffUL) + ((la >> 18) & 127);
+        pe = (ULONG *)next + ((la >> 18) & 127);
         if (!(*pe & 2))
             return pe;
-        *lev = 2;
         pt = *pe & (P8 ? ~0x7fUL : ~0xffUL);
+        if (pt < tlo || pt >= thi)
+            return pe;
+        *lev = 2;
         return (ULONG *)pt + (P8 ? ((la >> 13) & 31) : ((la >> 12) & 63));
     }
 }
@@ -694,6 +709,25 @@ static const struct sninfo sninfo[] = {
     { sn_cfg_rp, sn_cfg_rp_at, "PMOVE (A0),CRP (MMU off)", 7 },
     { sn_cfg_tc, sn_cfg_tc_at, "PMOVE (A1),TT0; PMOVE (A0),TC", 7 },
     { sn_tas, sn_tas_at, "TAS (A0)", 5 },
+    { sn_casb, sn_casb_at, "CAS.B D0,D1,(A0)", 5 },
+    { sn_casw, sn_casw_at, "CAS.W D0,D1,(A0)", 5 },
+    { sn_casl, sn_casl_at, "CAS.L D0,D1,(A0)", 5 },
+    { sn_usppi, sn_usppi_at, "user mode: MOVE.W (A7)+,D0; MOVE.L A7,D7; TRAP #0", 1 },
+    { sn_usppd, sn_usppd_at, "user mode: MOVE.W -(A7),D0; MOVE.L A7,D7; TRAP #0", 1 },
+    { sn_uodd, sn_uodd_at, "user mode: MOVE.W -(A7),D0; JMP (A0) [odd]", 1 },
+    { sn_brdb, sn_brdb_at, "MOVE.B (A0),D0", 5 },
+    { sn_brdw, sn_brdw_at, "MOVE.W (A0),D0", 5 },
+    { sn_brdl, sn_brdl_at, "MOVE.L (A0),D0", 5 },
+    { sn_bwrb, sn_bwrb_at, "MOVE.B D1,(A0)", 5 },
+    { sn_bwrw, sn_bwrw_at, "MOVE.W D1,(A0)", 5 },
+    { sn_bwrl, sn_bwrl_at, "MOVE.L D1,(A0)", 5 },
+    { sn_burd, sn_burd_at, "user mode: MOVE.L (A0),D0", 1 },
+    { sn_bmwr, sn_bmwr_at, "MOVEC D2,DFC; MOVES.L D1,(A0)", 0xff },
+    { sn_bmrd, sn_bmrd_at, "MOVEC D2,SFC; MOVES.L (A0),D0", 0xff },
+    { sn_bm16r, sn_bm16r_at, "MOVE16 (A0)+,(A1)+", 5 },
+    { sn_bm16w, sn_bm16w_at, "MOVE16 (A1)+,(A0)+", 5 },
+    { sn_bjsr, sn_bjsr_at, "JSR (A0)", 6 },
+    { sn_dtt_wp_live, sn_dtt_wp_live_at, "user write DTT0 W=0, TRAP #1, MOVEC DTT0 W=1, user write", 1 },
 };
 
 /* text of an op (what the MMU-on body executed) */
@@ -722,11 +756,11 @@ static const char *op_txt(const struct op *o)
     case O_CALL: return "JSR (A0)";
     case O_C: return cc[o->v & 3];
     case O_SETR: {
-        static const char *const n30[7] = { "PMOVEFD (A0),TC", "PMOVEFD (A0),TT0", "PMOVEFD (A0),TT1", "?",
-                                            "?", "PMOVEFD (A0),CRP", "PMOVEFD (A0),SRP" };
-        static const char *const n40[7] = { "MOVEC D0,TC", "MOVEC D0,DTT0", "MOVEC D0,DTT1", "MOVEC D0,ITT0",
-                                            "MOVEC D0,ITT1", "MOVEC D0,URP", "MOVEC D0,SRP" };
-        return (IS30 ? n30 : n40)[o->v < 7 ? o->v : 0];
+        static const char *const n30[8] = { "PMOVEFD (A0),TC", "PMOVEFD (A0),TT0", "PMOVEFD (A0),TT1", "?",
+                                            "?", "PMOVEFD (A0),CRP", "PMOVEFD (A0),SRP", "MOVEC D0,VBR" };
+        static const char *const n40[8] = { "MOVEC D0,TC", "MOVEC D0,DTT0", "MOVEC D0,DTT1", "MOVEC D0,ITT0",
+                                            "MOVEC D0,ITT1", "MOVEC D0,URP", "MOVEC D0,SRP", "MOVEC D0,VBR" };
+        return (IS30 ? n30 : n40)[o->v < 8 ? o->v : 0];
     }
     case O_UR: return "user mode: MOVE.L (A0),D0; TRAP #1 (handler sets S and RTEs)";
     case O_TRAP: return "TRAP #1 (handler RTEs)";
@@ -771,10 +805,10 @@ static int op_words(const struct op *o, UWORD *w)
         return 2;
     }
     if (o->k == O_SETR) {
-        static const UWORD x30[7] = { 0x4100, 0x0900, 0x0d00, 0, 0, 0x4d00, 0x4900 };
-        static const UWORD x40[7] = { 0x0003, 0x0006, 0x0007, 0x0004, 0x0005, 0x0806, 0x0807 };
-        w[0] = IS30 ? 0xf010 : 0x4e7b;
-        w[1] = (IS30 ? x30 : x40)[o->v < 7 ? o->v : 0];
+        static const UWORD x30[8] = { 0x4100, 0x0900, 0x0d00, 0, 0, 0x4d00, 0x4900, 0x0801 };
+        static const UWORD x40[8] = { 0x0003, 0x0006, 0x0007, 0x0004, 0x0005, 0x0806, 0x0807, 0x0801 };
+        w[0] = (IS30 && o->v != RG_VBR) ? 0xf010 : 0x4e7b;
+        w[1] = (IS30 ? x30 : x40)[o->v < 8 ? o->v : 0];
         return 2;
     }
     return 0;
@@ -842,8 +876,8 @@ static void emit_inputs(void)
                 json_arr_end();
             }
             if (o->k == O_SETR) {
-                json_hex(IS30 ? "value_at_a0" : "d0", o->a);
-                if (IS30 && o->v >= RG_URP)
+                json_hex((IS30 && o->v != RG_VBR) ? "value_at_a0" : "d0", o->a);
+                if (IS30 && (o->v == RG_URP || o->v == RG_SRP))
                     json_hex("root_pointer_hi", VL(o->a));
             } else if (o->k != O_TRAP && o->k != O_DIVZ)
                 json_hex("a0", o->a);
@@ -1077,10 +1111,12 @@ static void chk_fault(int i, ULONG addr, int write, int user, int kind, ULONG da
         int n, found = 0;
         ck("format_vector", 0x7008, f[3]);
         ck("fault_addr", addr, fl32(f, 10));
-        /* SSW: CP CU CT CM (15-12) = 0, MA = 0, ATC (bit 10), LK = 0, RW (bit 8)
-         * 1 = read, SIZE (6-5) 00 = long, TT (4-3) 00 = normal, TM (2-0) = FC */
+        /* SSW: CP CU CT CM (15-12) = 0, MA = 0, ATC (bit 10) = 1 for all MMU
+         * faults including TTR write-protect (MC68040UM 8.4.5.1), LK = 0,
+         * RW (bit 8) 1 = read, SIZE (6-5) 00 = long, TT (4-3) 00 = normal,
+         * TM (2-0) = FC */
         if (kind == K_TTW)
-            ck("ssw_rw_size_tt_tm", fc, ssw & 0x017f);
+            ck("ssw_atc_rw_size_tt_tm", 0x0400 | fc, ssw & 0x057f);
         else
             ck("ssw", 0x0400 | (write ? 0 : 0x100) | fc, ssw & 0xff7f);
         if (write) {
@@ -1500,6 +1536,400 @@ static void t_faults(void)
         rend("super_access_ok");
     }
     hook_set(0);
+}
+
+/* --- user-mode (A7)+ / -(A7) fault resume and odd-PC after resume --- */
+static const char W_USP_PI[] =
+    "user-mode MOVE.W (A7)+,D0 faulting on an invalid page: after the handler validates the page, "
+    "PFLUSHA and RTE, the resumed instruction reads the word, advances USP once (+2), and leaves "
+    "the supervisor stack pointer unchanged (MC68030UM 8.2.1, MC68040UM 8.4.6, MC68060UM 8.4.1)";
+static const char W_USP_PD[] =
+    "user-mode MOVE.W -(A7),D0 faulting on an invalid page: after the handler validates the page, "
+    "PFLUSHA and RTE, the resumed instruction reads the word at USP-2, decrements USP once (-2), "
+    "and leaves the supervisor stack pointer unchanged (MC68030UM 8.2.1, MC68040UM 8.4.6, MC68060UM 8.4.1)";
+static const char W_UODD[] =
+    "user-mode odd-PC JMP (A0) immediately after a user-mode page-fault resume with the MMU on: "
+    "vector 3, format $A/$B (030) or $2 (040/060), vector offset $00C, stacked SR.S=0, USP and "
+    "SSP intact (MC68030UM 8.1.2/8.2.1, MC68040UM 8.2.2, MC68060UM 8.2.2)";
+
+static void t_user_sp_resume(void)
+{
+    ULONG v;
+    if (!pre("user_sp_postinc_resume")) {
+        rs(W_USP_PI);
+        fault_tables(0, 1, 0);
+        hook_set(1);
+        fix_add(LW(0), 4096, gb_slot(LW(0)), gb_pdval(P0g, D_CI));
+        in_clear();
+        mm_usp = LW(0);
+        v = RUN((void (*)(void))sn_usppi);
+        last_vec = v;
+        ci("usp_in", LW(0));
+        ck("vec_trap0", 32, v);
+        ck("events", 2, mm_nlog);
+        if (mm_nlog >= 1)
+            ck("first_vec", 2, mm_log[0].vec);
+        if (mm_nlog >= 2)
+            ck("ssp_unchanged", mm_sp0, mm_log[1].ssp + 8);
+        ck("d0_word", (mk(P0g) >> 16) & 0xffffUL, mm_out[0] & 0xffffUL);
+        ck("usp_after", LW(0) + 2, mm_out[7]);
+        hook_set(0);
+        rend("user_sp_postinc_resume");
+    }
+    if (!pre("user_sp_predec_resume")) {
+        rs(W_USP_PD);
+        fault_tables(0, 1, 0);
+        hook_set(1);
+        fix_add(LW(0), 4096, gb_slot(LW(0)), gb_pdval(P0g, D_CI));
+        in_clear();
+        mm_usp = LW(0) + 4096;
+        v = RUN((void (*)(void))sn_usppd);
+        last_vec = v;
+        ci("usp_in", LW(0) + 4096);
+        ck("vec_trap0", 32, v);
+        ck("events", 2, mm_nlog);
+        if (mm_nlog >= 1)
+            ck("first_vec", 2, mm_log[0].vec);
+        if (mm_nlog >= 2)
+            ck("ssp_unchanged", mm_sp0, mm_log[1].ssp + 8);
+        ck("d0_word", mk(P0g + 4092) & 0xffffUL, mm_out[0] & 0xffffUL);
+        ck("usp_after", LW(0) + 4094, mm_out[7]);
+        hook_set(0);
+        rend("user_sp_predec_resume");
+    }
+    if (!pre("user_odd_pc_after_resume")) {
+        ULONG odd = A(sn_uodd_tgt) | 1UL;
+        rs(W_UODD);
+        fault_tables(0, 1, 0);
+        hook_set(1);
+        fix_add(LW(0), 4096, gb_slot(LW(0)), gb_pdval(P0g, D_CI));
+        in_clear();
+        mm_in[8] = odd;
+        mm_usp = LW(0) + 4096;
+        v = RUN((void (*)(void))sn_uodd);
+        last_vec = v;
+        ci("usp_in", LW(0) + 4096);
+        ci("odd_target", odd);
+        ck("vec_addr_err", 3, v);
+        ck("events", 2, mm_nlog);
+        if (mm_nlog >= 1)
+            ck("first_vec", 2, mm_log[0].vec);
+        if (mm_nlog >= 2) {
+            volatile UWORD *f = mm_log[1].f;
+            ULONG fmt = f[3] >> 12, fsz;
+            if (IS30) {
+                ck2("format", 0xa, 0xb, fmt);
+                fsz = fmt == 0xa ? 32 : 92;
+            } else {
+                ck("format", 2, fmt);
+                fsz = 12;
+            }
+            ck("vector_offset", 0x00c, f[3] & 0xfff);
+            ck("stacked_sr_s", 0, f[0] & 0x2000);
+            ck("ssp_unchanged", mm_sp0, mm_log[1].ssp + fsz);
+        }
+        ck("d0_word", mk(P0g + 4092) & 0xffffUL, mm_out[0] & 0xffffUL);
+        ck("usp_after", LW(0) + 4094, mm_usp_out);
+        hook_set(0);
+        rend("user_odd_pc_after_resume");
+    }
+}
+
+/* --- locked RMW (TAS / CAS.L) faulting on a write-protected page --- */
+static const char W_LRMW_WP[] =
+    "TAS and CAS.L (with Dc == (A0)) on a write-protected page: access fault (vector 2), memory "
+    "unchanged, and the locked-RMW bit set in the frame (030 SSW.RM=1, 040 SSW.LK=1, 060 FSLW.LK=1) "
+    "(MC68030UM 8.2.1/9.5.3.2, MC68040UM 8.4.5, MC68060UM 8.4.1)";
+
+static void t_locked_rmw_wp(void)
+{
+    ULONG v, a;
+    if (pre("locked_rmw_wp"))
+        return;
+    if (amt_any_pool_on_chip_bus()) {
+        skip("locked_rmw_wp", "the pool is on the chip bus (chip or $C00000-$DBFFFF slow RAM), "
+                              "which does not support indivisible read-modify-write cycles (HRM)");
+        return;
+    }
+    rs(W_LRMW_WP);
+    fault_tables(D_CI | D_WP, 0, 0);
+    hook_set(0);
+    /* TAS (A0) */
+    a = LW(0) + 0x94;
+    VL(P0g + 0x94) = 0x11223344UL;
+    v = run_sn(sn_tas, a, 0);
+    last_vec = v;
+    ci("tas_addr", a);
+    if (ck("tas_vec", 2, v) && ck("tas_faults", 1, mm_nlog)) {
+        volatile UWORD *f = mm_log[0].f;
+        if (IS30) {
+            ck2("tas_format", 0xa, 0xb, f[3] >> 12);
+            ck("tas_fa", a, fl32(f, 8));
+            ck("tas_ssw_df_rm_sz_fc", 0x0195, f[5] & 0x01b7);
+        } else if (IS40) {
+            ck("tas_fv", 0x7008, f[3]);
+            ck("tas_fa", a, fl32(f, 10));
+            ck("tas_ssw_atc_lk_rw_sz_tm", 0x0625, f[6] & 0x077f);
+        } else {
+            ck("tas_fv", 0x4008, f[3]);
+            ck("tas_fa", a, fl32(f, 4));
+            ck("tas_pc", A(sn_tas_at), fl32(f, 1));
+            ck("tas_fslw_lk_sz_tm_wp", 0x02250080UL, fl32(f, 6) & 0x02670080UL);
+        }
+    }
+    ck("tas_mem_unchanged", 0x11223344UL, VL(P0g + 0x94));
+    /* CAS.L D0,D1,(A0) with Dc == (A0) */
+    a = LW(0) + 0x98;
+    VL(P0g + 0x98) = 0x12345678UL;
+    in_clear();
+    mm_in[0] = 0x12345678UL;
+    mm_in[1] = 0xdeadbeefUL;
+    mm_in[8] = a;
+    v = RUN((void (*)(void))sn_casl);
+    last_vec = v;
+    ci("casl_addr", a);
+    if (ck("casl_vec", 2, v) && ck("casl_faults", 1, mm_nlog)) {
+        volatile UWORD *f = mm_log[0].f;
+        if (IS30) {
+            ck2("casl_format", 0xa, 0xb, f[3] >> 12);
+            ck("casl_fa", a, fl32(f, 8));
+            ck("casl_ssw_df_rm_sz_fc", 0x0185, f[5] & 0x01b7);
+        } else if (IS40) {
+            ck("casl_fv", 0x7008, f[3]);
+            ck("casl_fa", a, fl32(f, 10));
+            ck("casl_ssw_atc_lk_rw_sz_tm", 0x0605, f[6] & 0x077f);
+        } else {
+            ck("casl_fv", 0x4008, f[3]);
+            ck("casl_fa", a, fl32(f, 4));
+            ck("casl_pc", A(sn_casl_at), fl32(f, 1));
+            ck("casl_fslw_lk_sz_tm_wp", 0x02050080UL, fl32(f, 6) & 0x02670080UL);
+        }
+    }
+    ck("casl_mem_unchanged", 0x12345678UL, VL(P0g + 0x98));
+    rend("locked_rmw_wp");
+}
+
+/* --- MMU hardware bus errors through translated pages & table walks --- */
+static const char W_HWBERR_TR[] =
+    "hardware bus error through a valid translated page (mapped to unmapped $7F000000): the fault "
+    "address in the access error frame must be the logical address (never $7F000000), with the "
+    "exact frame format (030 $A/$B, 040 $7, 060 $4), RW, SIZE, FC/TM, 040 ATC=0 and 060 RE/WE "
+    "(MC68030UM 8.2.1, MC68040UM 8.2.1/8.4.5, MC68060UM 8.2.1/8.4.1)";
+static const char W_HWBERR_WK[] =
+    "hardware bus error during an MMU table walk (level-B / pointer-table descriptor pointing at "
+    "unmapped $7F000000): vector 2 with the logical fault address (030 DF=1 RW=1; 040 RW=1 TM=5; "
+    "060 RW=read TWE=1 TM=5), PTESTR reports MMUSR.B (030 $8000, 040 $0800), and a subsequent "
+    "read of valid RAM must not fault (MC68030UM 9.6.3, MC68040UM 3.5, MC68060UM 8.4.1)";
+
+static const char *hw_berr_untestable(void)
+{
+    const ULONG addr = 0x7f000000UL;
+    int i;
+    ULONG v;
+    if (amt_probe_result.addr24)
+        return "24-bit bus: no address range is guaranteed to raise a bus error";
+    for (i = 0; i < amt_probe_result.n_boards; i++) {
+        const struct amt_probe_board *b = &amt_probe_result.boards[i];
+        if ((addr >= b->addr && addr - b->addr < b->size) ||
+            (addr + 4095 >= b->addr && addr + 4095 - b->addr < b->size))
+            return "a board decodes $7F000000";
+    }
+    for (i = 0; i < amt_probe_result.n_mem; i++) {
+        const struct amt_probe_mem *m = &amt_probe_result.mem[i];
+        if (addr < m->upper && addr + 4096 > m->lower)
+            return "RAM at $7F000000";
+    }
+    mm_cfg.flags = 1;
+    hook_set(0);
+    v = run_sn(sn_brdl, addr, 0);
+    mm_cfg.flags = 0;
+    if (v != 2)
+        return "the MMU-off read of $7F000000 (unmapped Zorro III space) did not raise a hardware bus error";
+    return 0;
+}
+
+static void t_hw_berr(void)
+{
+    const ULONG unmapped = 0x7f000000UL;
+    const char *why_ut;
+    ULONG v, P0 = dpage(4096, 0);
+    if (!(amt_par.flags & AMT_F_UNSAFE)) {
+        skip("hw_berr_translated", "unsafe tests disabled");
+        skip("hw_berr_table_walk", "unsafe tests disabled");
+        return;
+    }
+    if (pre("hw_berr_translated")) {
+        pre("hw_berr_table_walk");
+        return;
+    }
+    why_ut = hw_berr_untestable();
+    if (why_ut) {
+        amt_case("hw_berr_translated", AMT_ST_UNTESTABLE, why_ut);
+        amt_case("hw_berr_table_walk", AMT_ST_UNTESTABLE, why_ut);
+        return;
+    }
+
+    /* 1. hw_berr_translated */
+    {
+        struct bcase {
+            const char *name;
+            UBYTE *fn;
+            ULONG off;
+            UBYTE wr, sz, fc, d2, m16;
+        };
+        static const struct bcase bc[11] = {
+            { "sup_rd_b", sn_brdb, 0x013, 0, 1, 5, 0, 0 },
+            { "sup_rd_w", sn_brdw, 0x022, 0, 2, 5, 0, 0 },
+            { "sup_rd_l", sn_brdl, 0x034, 0, 4, 5, 0, 0 },
+            { "sup_wr_b", sn_bwrb, 0x043, 1, 1, 5, 0, 0 },
+            { "sup_wr_w", sn_bwrw, 0x052, 1, 2, 5, 0, 0 },
+            { "sup_wr_l", sn_bwrl, 0x064, 1, 4, 5, 0, 0 },
+            { "usr_rd_l", sn_burd, 0x078, 0, 4, 1, 0, 0 },
+            { "moves_wr", sn_bmwr, 0x084, 1, 4, 5, 5, 0 },
+            { "moves_rd", sn_bmrd, 0x090, 0, 4, 1, 1, 0 },
+            { "move16_r", sn_bm16r, 0x0a0, 0, 16, 5, 0, 1 },
+            { "move16_w", sn_bm16w, 0x0b0, 1, 16, 5, 0, 1 },
+        };
+        int n = IS30 ? 9 : 11, i;
+        rs(W_HWBERR_TR);
+        gb_begin(4096);
+        gb_map(LW(0), unmapped, D_CI);
+        gb_end();
+        fill_data();
+        hook_set(0);
+        for (i = 0; i < n && !nfe; i++) {
+            ULONG a = LW(0) + bc[i].off;
+            in_clear();
+            mm_in[8] = a;
+            mm_in[1] = 0x11223344UL;
+            mm_in[2] = bc[i].d2;
+            mm_in[9] = P0;
+            mm_usp = pbase + U_TOP;
+            v = RUN((void (*)(void))bc[i].fn);
+            last_vec = v;
+            if (!ck("vec", 2, v) || !ck("faults", 1, mm_nlog)) {
+                ci("subcase", (ULONG)i);
+                ci("addr", a);
+                break;
+            }
+            {
+                volatile UWORD *f = mm_log[0].f;
+                if (IS30) {
+                    ULONG szb = bc[i].sz == 1 ? 0x10 : bc[i].sz == 2 ? 0x20 : 0x00;
+                    ULONG exp = 0x0100 | (bc[i].wr ? 0 : 0x0040) | szb | bc[i].fc;
+                    ck2("format", 0xa, 0xb, f[3] >> 12);
+                    ck("vector_offset", 0x008, f[3] & 0xfff);
+                    ck("fault_addr", a, fl32(f, 8));
+                    ck("ssw", exp, f[5] & 0x01f7);
+                } else if (IS40) {
+                    ULONG szb = bc[i].sz == 1 ? 0x20 : bc[i].sz == 2 ? 0x40 : bc[i].sz == 4 ? 0x00 : 0x60;
+                    ULONG exp = (bc[i].wr ? 0 : 0x0100) | szb | bc[i].fc;
+                    ULONG msk = bc[i].m16 ? 0x0567 : 0x057f;
+                    ck("format_vector", 0x7008, f[3]);
+                    ck("fault_addr", a, fl32(f, 10));
+                    ck("ssw", exp, f[6] & msk);
+                } else {
+                    ULONG szb = bc[i].sz == 1 ? 0x00200000UL : bc[i].sz == 2 ? 0x00400000UL
+                                             : bc[i].sz == 4 ? 0 : 0x00600000UL;
+                    ULONG exp = (bc[i].wr ? 0x00800000UL : 0x01000000UL) | szb |
+                                ((ULONG)bc[i].fc << 16) | (bc[i].wr ? 0x10UL : 0x20UL);
+                    ck("format_vector", 0x4008, f[3]);
+                    ck("fault_addr", a, fl32(f, 4));
+                    ck("fslw", exp, fl32(f, 6) & 0x01e70030UL);
+                }
+                if (nfe) {
+                    ci("subcase", (ULONG)i);
+                    ci("addr", a);
+                }
+            }
+        }
+        /* instruction fetch into translated unmapped page */
+        if (!nfe) {
+            ULONG a = LW(0) + 0x0c0;
+            in_clear();
+            mm_in[8] = a;
+            v = RUN((void (*)(void))sn_bjsr);
+            last_vec = v;
+            ci("ifetch_addr", a);
+            if (ck("ifetch_vec", 2, v) && ck("ifetch_faults", 1, mm_nlog)) {
+                volatile UWORD *f = mm_log[0].f;
+                if (IS30) {
+                    ULONG fmt = f[3] >> 12;
+                    ck2("ifetch_format", 0xa, 0xb, fmt);
+                    ck("ifetch_offset", 0x008, f[3] & 0xfff);
+                    ck("ifetch_ssw_df", 0, f[5] & 0x0100);
+                    ck("ifetch_ssw_fb_fc", 1, (f[5] & 0xc000) != 0);
+                    if (fmt == 0xb && (f[5] & 0xc000))
+                        ck("ifetch_logical_page", LW(0), fa_of(0) & ~0xfffUL);
+                } else if (IS40) {
+                    ck("ifetch_fv", 0x7008, f[3]);
+                    ck("ifetch_logical_page", LW(0), fl32(f, 10) & ~0xfffUL);
+                    ck("ifetch_ssw", 0x0106, f[6] & 0x0507);
+                } else {
+                    ck("ifetch_fv", 0x4008, f[3]);
+                    ck("ifetch_logical_page", LW(0), fl32(f, 4) & ~0xfffUL);
+                    ck("ifetch_fslw", 0x00060020UL, fl32(f, 6) & 0x00070030UL);
+                }
+            }
+        }
+        rend("hw_berr_translated");
+    }
+
+    /* 2. hw_berr_table_walk */
+    {
+        ULONG a = LW(1) + 0x10;
+        rs(W_HWBERR_WK);
+        gb_begin(4096);
+        gb_map(LW(1), P0, D_CI);
+        gb_end();
+        /* Point LW(1)'s level-B (030) or pointer-table (040/060) descriptor at
+         * unmapped $7F000000 AFTER gb_end() so fill30()/id40() never touch it. */
+        if (IS30) {
+            slot30(LW(1), 1)[0] = unmapped | 2;
+        } else {
+            ULONG *re = (ULONG *)r40 + (LW(1) >> 25);
+            ULONG *pe = (ULONG *)(*re & ~0x1ffUL) + ((LW(1) >> 18) & 127);
+            *pe = unmapped | 2;
+        }
+        fill_data();
+        hook_set(0);
+        v = run_sn(sn_brdl, a, 0);
+        last_vec = v;
+        ci("addr", a);
+        if (ck("vec", 2, v) && ck("faults", 1, mm_nlog)) {
+            volatile UWORD *f = mm_log[0].f;
+            if (IS30) {
+                ck2("format", 0xa, 0xb, f[3] >> 12);
+                ck("vector_offset", 0x008, f[3] & 0xfff);
+                ck("fault_addr", a, fl32(f, 8));
+                ck("ssw_df_rw", 0x0140, f[5] & 0x0140);
+            } else if (IS40) {
+                ck("format_vector", 0x7008, f[3]);
+                ck("fault_addr", a, fl32(f, 10));
+                ck("ssw_rw_tm", 0x0105, f[6] & 0x0107);
+            } else {
+                ck("format_vector", 0x4008, f[3]);
+                ck("fault_addr", a, fl32(f, 4));
+                ck("fslw_rw_twe_tm", 0x01050040UL, fl32(f, 6) & 0x01870040UL);
+            }
+        }
+        /* PTESTR of LW(1) (030/040; skip on 060) + clean read of valid RAM */
+        nops = 0;
+        if (!IS60)
+            op(O_PT, a, IS30 ? 7 * 2 : 0, 5);
+        op(O_R, P0 + 0x20, 0, 0);
+        v = run_ops();
+        last_vec = v;
+        ck("clean_vec", 0, v);
+        if (!IS60) {
+            ck("ptest_b", IS30 ? 0x8000UL : 0x0800UL, ops[0].r & (IS30 ? 0x8000UL : 0x0800UL));
+            cx("mmusr", ops[0].r);
+            ck("clean_read", mk(P0 + 0x20), ops[1].r);
+        } else {
+            ck("clean_read", mk(P0 + 0x20), ops[0].r);
+        }
+        rend("hw_berr_table_walk");
+    }
 }
 
 /* --- misaligned access across a page boundary, instruction fetch --- */
@@ -2086,9 +2516,9 @@ static const char W_TT30[] =
     "match an enabled TTn is not translated (logical = physical); RWM=1 matches reads and "
     "writes, RWM=0 only the R/W given by RW; others go through the tables (MC68030UM 9.7)";
 static const char W_TTRMW[] =
-    "030 TTn and read-modify-write cycles (TAS): with RWM=0 neither the read nor the write of "
-    "the locked cycle is transparent (TAS goes through the tables), with RWM=1 the whole TAS is "
-    "transparent (MC68030UM 9.7.x RWM)";
+    "030 TTn and read-modify-write cycles (TAS, CAS.B/.W/.L): with RWM=0 neither the read nor "
+    "the write of the locked cycle is transparent (goes through the tables), with RWM=1 the "
+    "whole locked RMW is transparent (MC68030UM 9.7.x RWM)";
 static const char W_TT40[] =
     "040/060 DTTn: a data access whose address bits 31-24 (with the mask) match and whose "
     "privilege matches the S field (00 user, 01 supervisor, 1x both) is not translated; W=1 "
@@ -2205,6 +2635,37 @@ static void t_tt(void)
                     } else {
                         ck("rwm0_identity_page", 0x11111111UL, VL(TL + 0x540));
                         ck("rwm0_table_page", 0xa2222222UL, VL(TP + 0x540));
+                    }
+                    /* CAS.B / CAS.W / CAS.L through the same TT0 */
+                    {
+                        static UBYTE *const cas_fn[3] = { sn_casb, sn_casw, sn_casl };
+                        static const ULONG cas_res[2][3] = {
+                            { 0x88222222UL, 0x77882222UL, 0x55667788UL }, /* rwm=0: TP updated */
+                            { 0x88111111UL, 0x77881111UL, 0x55667788UL }, /* rwm=1: TL updated */
+                        };
+                        int k;
+                        for (k = 0; k < 3 && !nfe; k++) {
+                            ULONG dc = rwm ? 0x11111111UL : 0x22222222UL;
+                            VL(TL + 0x540) = 0x11111111UL;
+                            VL(TP + 0x540) = 0x22222222UL;
+                            in_clear();
+                            mm_in[0] = dc;
+                            mm_in[1] = 0x55667788UL;
+                            mm_in[8] = TL + 0x540;
+                            v = RUN((void (*)(void))cas_fn[k]);
+                            last_vec = v;
+                            ck("cas_vec", 0, v);
+                            ck("cas_dc", dc, mm_out[0]);
+                            if (rwm) {
+                                ck("cas_rwm1_id", cas_res[1][k], VL(TL + 0x540));
+                                ck("cas_rwm1_tab", 0x22222222UL, VL(TP + 0x540));
+                            } else {
+                                ck("cas_rwm0_id", 0x11111111UL, VL(TL + 0x540));
+                                ck("cas_rwm0_tab", cas_res[0][k], VL(TP + 0x540));
+                            }
+                            if (nfe)
+                                ci("cas_size_idx", (ULONG)k);
+                        }
                     }
                 }
                 rend("tt_rmw");
@@ -2475,8 +2936,17 @@ static const char W_TCTOG[] =
 static const char W_EXCOFF[] =
     "MMU off, data and instruction caches on (060: TCR DCO=copyback default): reads and writes around "
     "TRAP #1, divide by zero and a user-mode TRAP return the right data, and memory holds the writes "
-    "after the caches are pushed (MC68040UM 3.1.2 E=0 default write-through, 4.3; MC68060UM 4.1.2 DCO, 5.4; "
-    "MC68030UM 6.1)";
+    "after the caches are pushed; on 68060, an exception frame stacked onto a cold copyback line "
+    "does not allocate in the data cache and lands directly in physical RAM (MC68040UM 3.1.2 E=0 "
+    "default write-through, 4.3; MC68060UM 4.1.2 DCO, 5.4; MC68030UM 6.1)";
+static const char W_DTTWPL[] =
+    "040/060 live DTT0 write-protect flip: a user-mode write warms a writable user DTT0 (S=user, "
+    "W=0), then DTT0 is flipped live to W=1 without PFLUSH; a second user-mode write must take an "
+    "access fault (vector 2) and leave target memory unchanged (MC68040UM 3.1.3/3.5, MC68060UM 4.1.3)";
+static const char W_VBRLIVE[] =
+    "VBR relocated to a mapped pool page with MMU and caches enabled: reading/writing a spare slot "
+    "(VBR+$3F0) before and after TRAP #1 and reading back vector 33 must return the right values "
+    "(MC68030UM 8.1/9.1, MC68040UM 3.1/8.1, MC68060UM 4.1/8.1)";
 static const char W_MIXED[] =
     "misaligned byte/word/long reads and writes across $00FFFFFF/$01000000, the low page through TT "
     "(block $00, the ROM's last page) or the tables (TT disabled live), the high page through the "
@@ -2512,14 +2982,20 @@ static void t_coherence(void)
             mm_cfg.tt0 = D;
             xop(O_R, TL + 0x500, 0, 0, "tt_warm", VT(0x500));
             xop(O_R, TL + 0x500, 0, 0, "tt", VT(0x500));
+            op(O_W, TL + 0x508, 0x0a1b2c3dUL, 0);
             op(O_SETR, 0, rg, 0);
-            xop(O_R, TL + 0x500, 0, 0, "tt_off", VP(0x500));
+            /* Back-to-back writes right after TT/DTT0 disable: write #1 populates
+             * any write shortcut cache, write #2 hits it; both must hit TP. */
             op(O_W, TL + 0x50c, 0x1a2b3c4dUL, 0);
+            op(O_W, TL + 0x510, 0x2b3c4d5eUL, 0);
+            xop(O_R, TL + 0x500, 0, 0, "tt_off", VP(0x500));
             op(O_SETR, D, rg, 0);
             xop(O_R, TL + 0x500, 0, 0, "tt_on", VT(0x500));
             xop(O_R, TL + 0x50c, 0, 0, "tt_on", VT(0x50c));
+            xop(O_R, TL + 0x510, 0, 0, "tt_on", VT(0x510));
             op(O_SETR, 0, rg, 0);
             xop(O_R, TL + 0x50c, 0, 0, "tt_off", 0x1a2b3c4dUL);
+            xop(O_R, TL + 0x510, 0, 0, "tt_off", 0x2b3c4d5eUL);
         } else {
             T = ttd(blk ^ 0x01000000UL, 0);
             mm_cfg.tt1 = D;
@@ -2548,10 +3024,41 @@ static void t_coherence(void)
             ck("write_tt_identity_page", 0x0f1f2f3fUL, VL(TL + 0x508));
             ck("write_tt_table_page", VP(0x508), VL(TP + 0x508));
         } else if (i == 1) {
+            ck("write_tt_identity_page", 0x0a1b2c3dUL, VL(TL + 0x508));
+            ck("write_tt_table_page", VP(0x508), VL(TP + 0x508));
             ck("write_tables_table_page", 0x1a2b3c4dUL, VL(TP + 0x50c));
             ck("write_tables_identity_page", VT(0x50c), VL(TL + 0x50c));
+            ck("write2_tables_table_page", 0x2b3c4d5eUL, VL(TP + 0x510));
+            ck("write2_tables_identity_page", VT(0x510), VL(TL + 0x510));
         }
         rend(id);
+    }
+
+    if (!IS30 && !pre("dtt_wp_live")) {
+        ULONG a;
+        rs(W_DTTWPL);
+        tt_tables();
+        mm_cfg.tt0 = tt40(blk, 0, 0, 0);            /* S=user, W=0 */
+        hook_soft();
+        a = TL + 0x520;
+        in_clear();
+        mm_in[8] = a;
+        mm_in[1] = 0x57374520UL;                    /* write #1: warms writable DTT0 */
+        mm_in[2] = tt40(blk, 0, 0, 1);              /* live flip to S=user, W=1 */
+        mm_in[3] = 0x57374620UL;                    /* write #2: must fault */
+        mm_usp = pbase + U_TOP;
+        v = RUN((void (*)(void))sn_dtt_wp_live);
+        last_vec = v;
+        ci("dtt0_rw", mm_cfg.tt0);
+        ci("dtt0_wp", mm_in[2]);
+        ci("addr", a);
+        ck("user_trap1", 1, (ULONG)soft_n);
+        if (ck("vec", 2, v) && ck("faults", 1, mm_nlog))
+            chk_fault(0, a, 1, 1, K_TTW, 0x57374620UL, A(sn_dtt_wp_live_at));
+        ck("identity_has_write1", 0x57374520UL, VL(TL + 0x520));
+        ck("table_page_unchanged", VP(0x520), VL(TP + 0x520));
+        hook_set(0);
+        rend("dtt_wp_live");
     }
 
     if (!pre(IS30 ? "tt_ifetch_live" : "itt_live")) {
@@ -2771,12 +3278,20 @@ static void t_coherence(void)
         xop(O_R, TL + 0x510, 0, 0, "off", VT(0x510));
         op(O_W, TL + 0x514, 0x27182818UL, 0);
         tc_set(tcon);
+        /* Back-to-back writes right after TC off -> on: write #1 populates
+         * any write shortcut cache, write #2 hits it; both must hit TP. */
+        op(O_W, TL + 0x518, 0x16180339UL, 0);
+        op(O_W, TL + 0x51c, 0x14142135UL, 0);
         xop(O_R, TL + 0x500, 0, 0, "on", VP(0x500));
         xop(O_R, TL + 0x510, 0, 0, "on", 0x31415926UL);
         xop(O_R, TL + 0x514, 0, 0, "on", VP(0x514));
+        xop(O_R, TL + 0x518, 0, 0, "on", 0x16180339UL);
+        xop(O_R, TL + 0x51c, 0, 0, "on", 0x14142135UL);
         tc_set(0);
         xop(O_R, TL + 0x500, 0, 0, "off", VT(0x500));
         xop(O_R, TL + 0x514, 0, 0, "off", 0x27182818UL);
+        xop(O_R, TL + 0x518, 0, 0, "off", VT(0x518));
+        xop(O_R, TL + 0x51c, 0, 0, "off", VT(0x51c));
         tc_set(tcon);
         xop(O_R, TL + 0x500, 0, 0, "on", VP(0x500));
         xop(O_R, TL + 0x504, 0, 0, "on", VP(0x504));
@@ -2791,7 +3306,45 @@ static void t_coherence(void)
         ck("write_on_identity_page", VT(0x510), VL(TL + 0x510));
         ck("write_off_identity_page", 0x27182818UL, VL(TL + 0x514));
         ck("write_off_table_page", VP(0x514), VL(TP + 0x514));
+        ck("write1_reon_table_page", 0x16180339UL, VL(TP + 0x518));
+        ck("write1_reon_identity_page", VT(0x518), VL(TL + 0x518));
+        ck("write2_reon_table_page", 0x14142135UL, VL(TP + 0x51c));
+        ck("write2_reon_identity_page", VT(0x51c), VL(TL + 0x51c));
         rend("tc_enable_toggle");
+    }
+
+    if (!pre("vbr_page_mm_live")) {
+        ULONG vp = dpage(4096, 0), orig_vbr = A(amt_vbr()), vec33;
+        volatile ULONG *src = amt_vbr(), *dst = (volatile ULONG *)vp;
+        int k;
+        rs(W_VBRLIVE);
+        gb_begin(4096);
+        gb_map(vp, vp, IS30 ? 0 : CM_WT);
+        gb_end();
+        mm_cfg.cacr = IS30 ? 0x2101UL : 0x80008000UL;
+        for (k = 0; k < 256; k++)
+            dst[k] = src[k];
+        vec33 = dst[33];
+        hook_soft();
+        nops = 0;
+        op(O_SETR, vp, RG_VBR, 0);
+        op(O_W, vp + 0x3f0, 0x56454331UL, 0);
+        xop(O_R, vp + 0x3f0, 0, 0, "before_trap", 0x56454331UL);
+        op(O_TRAP, 0, 0, 0);
+        op(O_W, vp + 0x3f0, 0x56454332UL, 0);
+        xop(O_R, vp + 0x3f0, 0, 0, "after_trap", 0x56454332UL);
+        xop(O_R, vp + 33 * 4, 0, 0, "vec33", vec33);
+        op(O_SETR, orig_vbr, RG_VBR, 0);
+        v = run_ops();
+        last_vec = v;
+        ci("vbr_page", vp);
+        ci("orig_vbr", orig_vbr);
+        ck("vec", 0, v);
+        ck("trap_count", 1, (ULONG)soft_n);
+        xchk();
+        ck("vbr_restored", orig_vbr, amt_get_vbr());
+        hook_set(0);
+        rend("vbr_page_mm_live");
     }
 
     if (!pre("exc_mmu_off_cache")) {
@@ -2836,6 +3389,14 @@ static void t_coherence(void)
         ck("memory_200", 0xfeed1234UL, VL(P + 0x200));
         ck("memory_300", (mk(P + 0x300) & 0x00ffffffUL) | 0x5a000000UL, VL(P + 0x300));
         ck("memory_304", 0x89abcdefUL, VL(P + 0x304));
+        if (IS60) {
+            ULONG line16 = (P + 0x400) & ~15UL;
+            amt_vec_fn o33 = amt_vec_set(33, mm_cold_trap1);
+            UWORD fv = mm_cold_exc_frame(line16);
+            amt_vec_set(33, o33);
+            ci("cold_line", line16);
+            ck("cold_copyback_frame_fv", 0x0084, fv);
+        }
         rend("exc_mmu_off_cache");
         hook_set(0);
     }
@@ -3202,21 +3763,37 @@ static void t_ptest30(void)
         rend("pload_ptest0");
     }
     if (!pre("ptest0_offset")) {
+        static const ULONG pss[3] = { 256, 4096, 32768 };
+        int pi;
         rs(W_PT0O);
-        gb_begin(4096);
-        gb_map(LW(0), P0, D_CI);
-        gb_end();
-        nops = 0;
-        op(O_FL, 0, 0, 0);
-        op(O_PL, LW(0), 0, 5);
-        op(O_PT, LW(0) + 0x234, PK(0, 0), 5);
-        op(O_PT, LW(0), PK(0, 0), 5);
-        v = run_ops();
-        last_vec = v;
-        ck("vec", 0, v);
-        ck("offset_i", 0, ops[2].r & M_I);
-        ck("page_start_i", 0, ops[3].r & M_I);
-        cx("mmusr_offset", ops[2].r);
+        for (pi = 0; pi < 3 && !nfe; pi++) {
+            ULONG ps = pss[pi];
+            ULONG PA = (ps >= 16384 || dcount(ps) < 1) ? rom : dpage(ps, 0);
+            gb_begin(ps);
+            gb_map(LW(0), PA, D_CI | D_WP | D_U | D_M);
+            gb_end();
+            nops = 0;
+            op(O_FL, 0, 0, 0);
+            op(O_PL, LW(0), 0, 5);
+            op(O_PT, LW(0), PK(0, 0), 5);
+            op(O_PT, LW(0) + 1, PK(0, 0), 5);
+            op(O_PT, LW(0) + ps - 1, PK(0, 0), 5);
+            op(O_PT, LW(0) + 1, PK(0, 0), 1);
+            op(O_PT, LW(0) + ps, PK(0, 0), 5);
+            v = run_ops();
+            last_vec = v;
+            ck("vec", 0, v);
+            ck("off0_wm", M_W | M_M, ops[2].r & (M_I | M_W | M_M));
+            ck("off1_wm", M_W | M_M, ops[3].r & (M_I | M_W | M_M));
+            ck("off_end_wm", M_W | M_M, ops[4].r & (M_I | M_W | M_M));
+            ck("other_fc_i", M_I, ops[5].r & M_I);
+            ck("next_page_i", M_I, ops[6].r & M_I);
+            if (nfe) {
+                ci("page_size", ps);
+                cx("mmusr_off1", ops[3].r);
+                cx("mmusr_off_end", ops[4].r);
+            }
+        }
         rend("ptest0_offset");
     }
     if (!pre("pload_w_m")) {
@@ -3235,23 +3812,50 @@ static void t_ptest30(void)
         rend("pload_w_m");
     }
     if (!pre("pload_other_fc")) {
+        static const ULONG pss[3] = { 256, 4096, 32768 };
+        int pi;
         rs(W_PLO);
-        gb_begin(4096);
-        gb_map(LW(0), P0, D_CI);
-        gb_end();
-        nops = 0;
-        op(O_FL, 0, 0, 0);
-        op(O_MR, LW(0), 0, 1);              /* ATC entry (FC 1, page 0) */
-        op(O_PT, LW(0), PK(0, 0), 1);
-        op(O_PL, LW(0), 0, 5);              /* PLOADR #5 for the same page */
-        op(O_PT, LW(0), PK(0, 0), 1);
-        op(O_PT, LW(0), PK(0, 0), 5);
-        v = run_ops();
-        last_vec = v;
-        ck("vec", 0, v);
-        ck("fc1_before_i", 0, ops[2].r & M_I);
-        ck("fc1_after_pload5_i", 0, ops[4].r & M_I);
-        ck("fc5_loaded_i", 0, ops[5].r & M_I);
+        for (pi = 0; pi < 3 && !nfe; pi++) {
+            ULONG ps = pss[pi], d;
+            ULONG PA = (ps >= 16384 || dcount(ps) < 2) ? rom : dpage(ps, 0);
+            ULONG PB = (ps >= 16384 || dcount(ps) < 2) ? rom + ps : dpage(ps, 1);
+            gb_begin(ps);
+            gb_map(LW(0), PA, D_CI);
+            s0 = gb_slot(LW(0));
+            gb_end();
+            fill_data();
+            for (d = 0; d < ps; d += 4)
+                if (VL(PA + d) != VL(PB + d))
+                    break;
+            if (d >= ps)
+                d = 0;
+            nops = 0;
+            op(O_FL, 0, 0, 0);
+            op(O_MR, LW(0) + d, 0, 1);                  /* ATC (FC 1, LW(0)) -> PA */
+            op(O_MR, LW(0) + d, 0, 5);                  /* ATC (FC 5, LW(0)) -> PA */
+            op(O_PT, LW(0) + 1, PK(0, 0), 1);
+            op(O_PT, LW(0) + ps - 1, PK(0, 0), 5);
+            op(O_W, A(s0), gb_pdval(PB, D_CI | D_WP), 0);
+            op(O_PL, LW(0) + 1, 0, 1);                  /* non-zero-offset PLOADR #1 */
+            op(O_PT, LW(0) + ps - 1, PK(0, 0), 1);      /* FC 1 reloaded: W=1, I=0 */
+            op(O_MR, LW(0) + d, 0, 1);                  /* FC 1 reads PB */
+            op(O_PT, LW(0) + 1, PK(0, 0), 5);           /* FC 5 stayed cached: W=0, I=0 */
+            op(O_MR, LW(0) + d, 0, 5);                  /* FC 5 still reads PA */
+            v = run_ops();
+            last_vec = v;
+            ck("vec", 0, v);
+            ck("fc1_before_i", 0, ops[3].r & M_I);
+            ck("fc5_before_i", 0, ops[4].r & M_I);
+            ck("fc1_reloaded_w", M_W, ops[7].r & (M_I | M_W));
+            ck("fc1_reads_new", VL(PB + d), ops[8].r);
+            ck("fc5_kept_nowp", 0, ops[9].r & (M_I | M_W));
+            ck("fc5_reads_old", VL(PA + d), ops[10].r);
+            if (nfe) {
+                ci("page_size", ps);
+                cx("mmusr_fc1", ops[7].r);
+                cx("mmusr_fc5", ops[9].r);
+            }
+        }
         rend("pload_other_fc");
     }
     if (!pre("pflush_fc")) {
@@ -3669,6 +4273,9 @@ static void run_all(void)
         t_ps("ps_8k", 8192);
     }
     t_faults();
+    t_user_sp_resume();
+    t_locked_rmw_wp();
+    t_hw_berr();
     t_misaligned();
     t_ifetch();
     t_history();

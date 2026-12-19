@@ -20,6 +20,7 @@
 	xdef	_mem_tas
 	xdef	_mem_bench
 	xdef	_mem_crc
+	xdef	_mem_rom_movem_w
 	section	.text,code
 _mem_rd:
 	move.l	4(sp),a0
@@ -186,4 +187,29 @@ _mem_crc:
 	bne.s	.ll
 .out:	not.l	d0
 	movem.l	(sp)+,d2-d5/a2
+	rts
+
+; void mem_rom_movem_w(ULONG addr, ULONG *out13)
+; Poisons d0-d7/a1-a5, executes MOVEM.W (a0),d0-d7/a1-a5 ($4C90 $3EFF),
+; and stores the 13 32-bit register results into out13[0..12].
+_mem_rom_movem_w:
+	movem.l	d2-d7/a2-a5,-(sp)
+	move.l	44(sp),a0
+	move.l	#$deadbeef,d0
+	move.l	d0,d1
+	move.l	d0,d2
+	move.l	d0,d3
+	move.l	d0,d4
+	move.l	d0,d5
+	move.l	d0,d6
+	move.l	d0,d7
+	move.l	d0,a1
+	move.l	d0,a2
+	move.l	d0,a3
+	move.l	d0,a4
+	move.l	d0,a5
+	dc.w	$4c90,$3eff		; movem.w (a0),d0-d7/a1-a5
+	move.l	48(sp),a0
+	movem.l	d0-d7/a1-a5,(a0)
+	movem.l	(sp)+,d2-d7/a2-a5
 	rts

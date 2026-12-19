@@ -54,6 +54,9 @@ void fl_trap2_h(void);
 void fl_trap3_h(void);
 typedef ULONG (*fg_fn)(ULONG a, ULONG b, ULONG ccr, UBYTE *out);
 extern fg_fn fg_tab[];
+typedef ULONG (*bdz_fn)(ULONG val, ULONG bit, ULONG ccr, ULONG *flags_out);
+extern bdz_fn fl_bdz_tab[8];
+ULONG fl_divu_ovf(ULONG dividend, ULONG divisor, ULONG ccr, UWORD *sr_out);
 void fl_movefromccr_table(UWORD *out);   /* flags_010.s, 68010+ */
 
 /* ------------------------------------------------------------ PRM model */
@@ -949,6 +952,106 @@ static void in_fg(ULONG i)
     json_str("layout", "ccr_x_d6 = SR&$1F | X(by ADDX)<<8 | d6.b<<16; scc_mask bit n = Scc cond n");
 }
 
+/* ------------------------------------------------------------ dynamic bitops (dead Z) */
+static const char *const bdz_names[8] = {
+    "btst d1,d0", "bchg d1,d0", "bclr d1,d0", "bset d1,d0",
+    "btst d1,(a0)", "bchg d1,(a0)", "bclr d1,(a0)", "bset d1,(a0)"
+};
+static const UBYTE bdz_bits[2] = { 0, 7 };
+static const char *const nm_bdz[] = { "nvxc", "result" };
+static ULONG run_bdz(void)
+{
+    ULONG op, bi, ccr, fl, *g = got;
+    for (op = 0; op < 8; op++)
+        for (bi = 0; bi < 2; bi++)
+            for (ccr = 0; ccr < 32; ccr++) {
+                ULONG val = op < 4 ? 0x80000055UL : 0x55UL;
+                ULONG res = fl_bdz_tab[op](val, bdz_bits[bi], ccr, &fl);
+                *g++ = fl;
+                *g++ = res;
+            }
+    return crc_got(8 * 2 * 32 * 2);
+}
+static void model_bdz(ULONG i, ULONG *e)
+{
+    ULONG op = i / 64, bi = (i / 32) & 1, ccr = i & 31;
+    ULONG b = bdz_bits[bi], val = op < 4 ? 0x80000055UL : 0x55UL;
+    ULONG kind = op & 3;
+    if (kind == 1)
+        val ^= 1UL << b;
+    else if (kind == 2)
+        val &= ~(1UL << b);
+    else if (kind == 3)
+        val |= 1UL << b;
+    if (op >= 4)
+        val &= 0xffUL;
+    e[0] = ccr & (XF | NF | VF | CF);
+    e[1] = val;
+}
+static void in_bdz(ULONG i)
+{
+    ULONG op = i / 64, bi = (i / 32) & 1, ccr = i & 31;
+    in_ccr(ccr);
+    json_str("insn", bdz_names[op]);
+    json_int("bit", (long)bdz_bits[bi]);
+    json_hex("val", op < 4 ? 0x80000055UL : 0x55UL);
+    json_str("then", "smi/svs/scs; moveq #0,d7 (kills Z); addx.l d7,d7 (reads X)");
+}
+
+/* ------------------------------------------------------------ DIVU.W overflow flags */
+struct divu_ovf_pair { ULONG div; UWORD dvr; };
+static const struct divu_ovf_pair divu_ovf_pairs[7] = {
+    { 0x00010000UL, 0x0001 },
+    { 0x7fffffffUL, 0x0001 },
+    { 0x80000000UL, 0x0001 },
+    { 0x80000000UL, 0x8000 },
+    { 0xffffffffUL, 0x0001 },
+    { 0xffffffffUL, 0x8000 },
+    { 0xffffffffUL, 0xffff },
+};
+static const char *const nm_divu_ovf[] = { "d0", "sr" };
+static ULONG run_divu_ovf(void)
+{
+    ULONG p, ccr, *g = got;
+    UWORD sr;
+    for (p = 0; p < 7; p++)
+        for (ccr = 0; ccr < 32; ccr++) {
+            *g++ = fl_divu_ovf(divu_ovf_pairs[p].div, divu_ovf_pairs[p].dvr, ccr, &sr);
+            *g++ = sr;
+        }
+    return crc_got(7 * 32 * 2);
+}
+static void model_divu_ovf(ULONG i, ULONG *e)
+{
+    ULONG p = i / 32, ccr = i & 31;
+    ULONG div = divu_ovf_pairs[p].div;
+    UWORD dvr = divu_ovf_pairs[p].dvr;
+    LONG cpu = AMT_CPU();
+    ULONG f = (ccr & XF) | VF;
+    if (cpu >= AMT_CPU_68EC040) {
+        f |= ccr & (NF | ZF);
+    } else if (cpu == AMT_CPU_68000) {
+        f |= NF;
+    } else if (cpu == AMT_CPU_68010) {
+        if (!((LONG)div < 0 && (WORD)dvr < 0))
+            f |= NF;
+    } else {
+        if ((LONG)div < 0)
+            f |= NF;
+    }
+    e[0] = div;
+    e[1] = sr_hi | f;
+}
+static void in_divu_ovf(ULONG i)
+{
+    ULONG p = i / 32, ccr = i & 31;
+    in_ccr(ccr);
+    json_str("insn", "divu.w d1,d0 (overflow)");
+    json_hex("dividend", divu_ovf_pairs[p].div);
+    json_hexn("divisor", divu_ovf_pairs[p].dvr, 4);
+    json_str("cpu", amt_probe_result.cpu);
+}
+
 /* ------------------------------------------------------------ interrupt hook */
 static volatile ULONG irq_count;
 /* Called from the level 1 handler (and the level 3 one, see irq_on). The
@@ -1022,10 +1125,12 @@ void amt_run_flags(void)
             TC("preserve_nonflag", "instruction changed the CCR although the PRM says it does not (or SWAP set N/Z/V/C wrong)", 32 * FL_NPRES, 1, nm_sr, preserve),
             TC("x_vs_c", "an instruction that sets C (or none) changed X, or N/Z/V/C wrong; X must be unaffected and visible to ROXL/ADDX (PRM per-instruction condition codes)", 4 * FL_NXC, 3, nm_xc, xc),
             TC("shift_rotate_xc", "shift/rotate result or flags wrong: ROXd count 0 sets C=X, ROd never touches X, LSd/ASd set X=C, count 0 clears C, ASL V if MSB ever changes (PRM ASL/LSL/ROL/ROXL)", SH_N, 2, nm_shift, shift),
+            TC("bitop_dyn_dead_z", "dynamic BTST/BCHG/BCLR/BSET must preserve live N/V/C/X even when Z is dead in the same basic block (PRM BTST/BCHG/BCLR/BSET)", 8 * 2 * 32, 2, nm_bdz, bdz),
+            TC("divu_overflow_flags", "DIVU.W overflow must leave Dn unchanged, V=1, C=0, X unchanged, and set N/Z per CPU family silicon (68000 N=1 Z=0; 68010 N=!((LONG)div<0&&(WORD)dvr<0) Z=0; 68020/030 N=((LONG)div<0) Z=0; 68040/060 N/Z unchanged)", 7 * 32, 2, nm_divu_ovf, divu_ovf),
             TC("trap_rte_ccr", "CCR not preserved into a TRAP handler / restored by RTE, or stacked SR change not applied (PRM 6.3 exception processing, RTE)", 32, 3, nm_trap, trap),
         };
         for (i = 0; i < (int)(sizeof(tcs) / sizeof(tcs[0])); i++) {
-            if (i == 8) {
+            if (i == 10) {
                 o1 = amt_vec_set(33, fl_trap1_h);
                 o2 = amt_vec_set(34, fl_trap2_h);
                 o3 = amt_vec_set(35, fl_trap3_h);

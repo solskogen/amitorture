@@ -1042,7 +1042,90 @@ fg_sub2:
 	subq.l	#2,a1
 	rts
 
+; ------------------------------------------------------------------ dynamic bitops with dead Z
+; ULONG fl_bdz_<n>(ULONG val, ULONG bit, ULONG ccr, ULONG *flags_out)
+; Single basic block: Z from the bitop is dead (overwritten by moveq #0,d7)
+; while N, V, C, X are live (smi/svs/scs/addx). Returns final d0 or byte.
+BDZR	macro	; \1 idx, \2 op
+fl_bdz_\1:
+	SAVE
+	movem.l	48(sp),d0-d2/a1
+	moveq	#0,d3
+	moveq	#0,d4
+	moveq	#0,d5
+	move.w	d2,ccr
+	\2	d1,d0
+	smi	d3
+	svs	d4
+	scs	d5
+	moveq	#0,d7
+	addx.l	d7,d7
+	and.w	#8,d3
+	and.w	#2,d4
+	and.w	#1,d5
+	lsl.w	#4,d7
+	or.w	d3,d7
+	or.w	d4,d7
+	or.w	d5,d7
+	move.l	d7,(a1)
+	REST
+	rts
+	endm
+BDZM	macro	; \1 idx, \2 op
+fl_bdz_\1:
+	SAVE
+	movem.l	48(sp),d0-d2/a1
+	lea	fl_bitop_mem,a0
+	move.b	d0,(a0)
+	moveq	#0,d3
+	moveq	#0,d4
+	moveq	#0,d5
+	move.w	d2,ccr
+	\2	d1,(a0)
+	smi	d3
+	svs	d4
+	scs	d5
+	moveq	#0,d7
+	addx.l	d7,d7
+	and.w	#8,d3
+	and.w	#2,d4
+	and.w	#1,d5
+	lsl.w	#4,d7
+	or.w	d3,d7
+	or.w	d4,d7
+	or.w	d5,d7
+	move.l	d7,(a1)
+	moveq	#0,d0
+	move.b	(a0),d0
+	REST
+	rts
+	endm
+	BDZR	0,btst
+	BDZR	1,bchg
+	BDZR	2,bclr
+	BDZR	3,bset
+	BDZM	4,btst
+	BDZM	5,bchg
+	BDZM	6,bclr
+	BDZM	7,bset
+
+; ------------------------------------------------------------------ DIVU.W overflow flags
+; ULONG fl_divu_ovf(ULONG dividend, ULONG divisor, ULONG ccr, UWORD *sr_out)
+	xdef	_fl_divu_ovf
+_fl_divu_ovf:
+	SAVE
+	movem.l	48(sp),d0-d2/a0
+	move.w	d2,ccr
+	divu.w	d1,d0
+	move.w	sr,(a0)
+	REST
+	rts
+
 	section	.data,data
+	xdef	_fl_bdz_tab
+_fl_bdz_tab:
+	dc.l	fl_bdz_0,fl_bdz_1,fl_bdz_2,fl_bdz_3
+	dc.l	fl_bdz_4,fl_bdz_5,fl_bdz_6,fl_bdz_7
 	xdef	_fg_tab
 _fg_tab:				; [gap][op], gap order = fg_gaps[] in flags.c
 	FGTAB	none
@@ -1059,4 +1142,5 @@ fl_xc_mem2:	dc.l	2,0
 fl_scratch:	ds.l	16
 fl_xc_pre:	ds.l	1
 fl_shift_mem:	ds.l	1
+fl_bitop_mem:	ds.l	1
 _fl_shift_sr:	ds.w	2

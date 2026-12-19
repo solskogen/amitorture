@@ -538,6 +538,21 @@ def gen_movem():
         [r + (0, c) for r, c in zip(wrows, (0x00, 0x1F))])
     tpl("\tmovem.w\t-4(a0),d5/a4", ['m-4.w', 'm-2.w', 'a0@', 'ccr'], ['d5', 'a4', 'ccr'],
         ld(-4, ['d5', 'a4'], s=2), [r[:2] + (0, c) for r, c in zip(wrows, (0x0A, 0x15))])
+    # (a0) indirect form ($4C90): empty mask, single reg, high reg, multi-reg
+    w4 = (0x0000, 0x7FFF, 0x8000, 0xFFFF)
+    tpl("\tdc.w\t$4c90,$0000", ['m0.w', 'a0@', 'ccr'], ['ccr'],
+        ld(0, [], s=2), [(w, 0, ALT[i]) for i, w in enumerate(w4)],
+        text="movem.w (a0),#0 (empty register mask) [4c90 0000]")
+    tpl("\tdc.w\t$4c90,$0001", ['m0.w', 'a0@', 'ccr'], ['d0', 'ccr'],
+        ld(0, ['d0'], s=2), [(w, 0, ALT[i]) for i, w in enumerate(w4)],
+        text="movem.w (a0),d0 [4c90 0001]")
+    tpl("\tdc.w\t$4c90,$2000", ['m0.w', 'a0@', 'ccr'], ['a5', 'ccr'],
+        ld(0, ['a5'], s=2), [(w, 0, ALT[i + 1]) for i, w in enumerate(w4)],
+        text="movem.w (a0),a5 [4c90 2000]")
+    tpl("\tdc.w\t$4c90,$2007", ['m0.w', 'm2.w', 'm4.w', 'm6.w', 'a0@', 'ccr'], ['d0', 'd1', 'd2', 'a5', 'ccr'],
+        ld(0, ['d0', 'd1', 'd2', 'a5'], s=2),
+        [(0x0000, 0x7FFF, 0x8000, 0xFFFF, 0, 0x00), (0xFFFF, 0x8000, 0x7FFF, 0x0000, 0, 0x1F)],
+        text="movem.w (a0),d0-d2/a5 [4c90 2007]")
 
     # -(An) with An in the list: CPU-dependent value stored
     for cid, cpu, note in (('movem_predec_base_000', C000_010,
@@ -856,15 +871,16 @@ def gen_logic():
 
 SHIFTS = ['asl', 'asr', 'lsl', 'lsr', 'rol', 'ror', 'roxl', 'roxr']
 SH_OPS = {1: [0x01, 0x80, 0xFF, 0x55, 0xC1, 0x00],
-          2: [0x0001, 0x8000, 0xFFFF, 0x5555, 0xC001, 0x4000],
-          4: [0x00000001, 0x80000000, 0xFFFFFFFF, 0x55555555, 0xC0000001, 0x40000000]}
+          2: [0x0001, 0x8000, 0xFFFF, 0x5555, 0xC001, 0x4000, 0x0000],
+          4: [0x00000001, 0x80000000, 0xFFFFFFFF, 0x55555555, 0xC0000001, 0x40000000, 0x00000000]}
 SH_CNT = [0, 1, 2, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 0x101, 0xFFFFFFC1]
 
 
 def gen_shifts():
     for op in SHIFTS:
         R = op.upper()
-        case(f'{op}', f"{R}.B/.W/.L by register counts {{0,1,2,7,8,9,15,16,17,31,32,33,63,64,..}} and by #1/#8; "
+        imm_desc = "#1/#2/#7/#8" if op == 'lsr' else "#1/#8"
+        case(f'{op}', f"{R}.B/.W/.L by register counts {{0,1,2,7,8,9,15,16,17,31,32,33,63,64,..}} and by {imm_desc}; "
                       f"{R} <ea> (word, by 1)",
              f"PRM {R}: register count taken modulo 64; " +
              {'asl': "C=X=last bit out, V=MSB changed at any time during the shift; count 0: V=C=0, X unaffected",
@@ -890,7 +906,7 @@ def gen_shifts():
             tpl(f"\t{op}.{sn}\td1,d0", ['d0', 'd1', 'ccr'], ['d0', 'ccr'],
                 lambda d, s=s, op=op: (lambda r: {'d0': setlo(d['d0'], r[0], s), 'ccr': ccr_out(r[1])})(
                     f_shift(op, s, d['d0'], d['d1'] & 63, d['ccr'] & X)), rows)
-            for k2 in (1, 8):
+            for k2 in ((1, 2, 7, 8) if op == 'lsr' else (1, 8)):
                 rows = []
                 for i, v in enumerate(SH_OPS[s]):
                     for x in ((0x00, 0x1F) if op in ('roxl', 'roxr') else (ALT[i % 6],)):
@@ -1045,7 +1061,7 @@ def gen_bitfield():
             asm = f"\t{op}\td0{{d1:d2}}"
         tpl(asm, ['d0', 'd1', 'd2', 'd3', 'ccr'], outs, freg, rows, cpu=C020)
         # --- memory form, register offset/width
-        moffs = [-17, -9, -1, 0, 1, 7, 13, 31, 40]
+        moffs = [-33, -32, -31, -17, -9, -1, 0, 1, 7, 13, 31, 32, 40]
         mwids = [1, 8, 9, 17, 0]
         pats = [(0x80000001, 0xF00FF00F, 0x00FF00FF, 0x55AA55AA, 0x80000001),
                 (0xFFFFFFFF, 0x00000000, 0xFFFFFFFF, 0x00000000, 0xFFFFFFFF),
@@ -1093,6 +1109,24 @@ def gen_bitfield():
         else:
             asm = f"\t{op}\t(a0){{d1:d2}}"
         tpl(asm, mslots + ['d1', 'd2', 'd3', 'a0@', 'ccr'], outs, fmem, rows, cpu=C020)
+        # --- memory form, constant-loaded register offset (exercises JIT constant-offset folding)
+        if op in ('bfextu', 'bfins', 'bfchg', 'bftst'):
+            couts = ['d1'] + outs
+            for co in (-1, -31, -32, -33, 32, -129):
+                ld_ins = f"\tmoveq\t#{co},d1" if -128 <= co <= 127 else f"\tmove.l\t#{co},d1"
+                cbase = 20 if co == -129 else 8
+                crows = []
+                for idx, w in enumerate((1, 8, 17, 0)):
+                    p = pats[idx % 3]
+                    crows.append(p + (w, 0xC3A5965A ^ (idx * 0x11111111) & M32, cbase, ALT[idx % 6]))
+
+                def fc(d, op=op, co=co, has_d=has_d, modifies=modifies):
+                    dd = dict(d)
+                    dd['d1'] = u32(co)
+                    r = fmem(dd, op, has_d, modifies)
+                    r['d1'] = u32(co)
+                    return r
+                tpl(f"{ld_ins}\n{asm}", mslots + ['d2', 'd3', 'a0@', 'ccr'], couts, fc, crows, cpu=C020)
         # --- immediate offset/width forms
         for (o, w, mem_form) in ((4, 8, False), (28, 8, False), (0, 32, False), (5, 32, True), (31, 2, True)):
             ws = str(w)
