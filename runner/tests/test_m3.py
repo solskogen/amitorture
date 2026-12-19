@@ -181,7 +181,8 @@ class HostRequests(unittest.TestCase):
         rq.offer(req(2, 2, "pacing", "boot"), "serial")
         self.assertNotIn("floppy_speed", rq.service(self.MBOX)[0]["result"])
 
-    def test_unknown_and_joystick_are_refused_not_acked(self):
+    def test_unknown_and_unsupported_joystick_are_refused_not_acked(self):
+        self.ipc.fail.add("SEND_JOYSTICK")
         self.rq.offer(req(1, 1, "teleport"), "serial")
         self.rq.offer(req(2, 2, "joy", args={"port": 1, "dirs": "u", "fire": 1}), "serial")
         self.rq.offer(req(3, 3, "cd32pad", args={"buttons": 1}), "serial")
@@ -191,8 +192,58 @@ class HostRequests(unittest.TestCase):
         self.assertTrue(all(h["result"]["refused"] for h in made))
         self.assertEqual([h["acked"] for h in made], [False, False, False])
         self.assertIn("unknown", made[0]["result"]["error"])
-        self.assertIn("no joystick", made[1]["result"]["error"])
+        self.assertIn("SEND_JOYSTICK", made[1]["result"]["error"])
         self.assertEqual(self.rq.summary()["not_acked"], 3)
+
+    def test_joy_port0_switches_from_mouse_and_restores(self):
+        class ModeIPC(FakeIPC):
+            def __init__(self):
+                super().__init__()
+                self.modes = {0: 0, 1: 0, 2: 0, 3: 0}
+
+            def request(self, line, timeout=15):
+                self.lines.append(line)
+                cmd, *args = line.split("\t")
+                if cmd == "GET_JOYPORT_MODE":
+                    m = self.modes[int(args[0])]
+                    return f"OK\t{m}\tmode{m}"
+                if cmd == "SET_JOYPORT_MODE":
+                    self.modes[int(args[0])] = int(args[1])
+                    return "OK"
+                if cmd == "WRITE_MEM":
+                    self.mem[int(args[0], 0)] = int(args[2], 0)
+                    return "OK"
+                return "OK"
+
+        ipc = ModeIPC()
+        rq = hostreq.Requests(ipc, self.d, options={"joyport0": "mouse", "joyport1": "none"},
+                              clock=self.clk, sleep=self.clk.sleep)
+        # Drive port 0 as digital joystick: switches mode 0 -> 3 and sends SEND_JOYSTICK 0 6 2 (ur, fire2)
+        rq.offer(req(1, 1, "joy", args={"port": 0, "dirs": "ur", "fire": 2}), "serial")
+        # Opposite directions are rejected
+        rq.offer(req(2, 2, "joy", args={"port": 0, "dirs": "lr", "fire": 0}), "serial")
+        # Subsequent mouse request on port 0 releases joystick and restores mode 0 before SEND_MOUSE
+        rq.offer(req(3, 3, "mouse", args={"port": 0, "dx": 4, "dy": -2, "buttons": 1}), "serial")
+        made = rq.service(self.MBOX)
+        self.assertEqual([h["acked"] for h in made], [True, False, True])
+        self.assertEqual(made[0]["result"]["mode_switched"], hostreq.JOY_MODE_JOYSTICK)
+        self.assertTrue(made[2]["result"]["mode_restored"])
+        self.assertEqual(ipc.modes[0], 0)
+        cmds = [ln for ln in ipc.lines if not ln.startswith(("WRITE_MEM", "GET_JOYPORT_MODE"))]
+        self.assertEqual(cmds, [
+            "SET_JOYPORT_MODE\t0\t3",
+            "SEND_JOYSTICK\t0\t6\t2",
+            "SEND_JOYSTICK\t0\t0\t0",
+            "SET_JOYPORT_MODE\t0\t0",
+            "SEND_MOUSE\t4\t-2\t1",
+        ])
+        # Explicit restore=True also restores mode 0 after port 0 joy
+        rq.offer(req(4, 4, "joy", args={"port": 0, "dirs": "d", "fire": 1}), "serial")
+        rq.offer(req(5, 5, "joy", args={"port": 0, "dirs": "", "fire": 0, "restore": True}), "serial")
+        made2 = rq.service(self.MBOX)
+        self.assertEqual([h["acked"] for h in made2], [True, True])
+        self.assertTrue(made2[1]["result"]["mode_restored"])
+        self.assertEqual(ipc.modes[0], 0)
 
     def test_key_and_mouse(self):
         self.rq.offer(req(1, 1, "key", args={"code": 0x45, "up": 0}), "serial")
@@ -602,9 +653,9 @@ class AudioExpectation(unittest.TestCase):
 
 
 class Cd32Pad(unittest.TestCase):
-    def test_released_only(self):
+    def test_released_only_fallback_without_send_joystick(self):
         os.makedirs(WORK_TMP, exist_ok=True)
-        ipc = FakeIPC()
+        ipc = FakeIPC(fail={"SEND_JOYSTICK"})
         rq = hostreq.Requests(ipc, WORK_TMP, options={"joyport1": "kbd1", "joyport1mode": "cd32joy"})
         rq.offer(req(1, 1, "cd32pad", args={"buttons": 0}), "serial")
         rq.offer(req(2, 2, "cd32pad", args={"buttons": 4}), "serial")
@@ -614,6 +665,56 @@ class Cd32Pad(unittest.TestCase):
         rq2 = hostreq.Requests(FakeIPC(), WORK_TMP, options={})
         rq2.offer(req(1, 1, "cd32pad", args={"buttons": 0}), "serial")
         self.assertFalse(rq2.service(0x100)[0]["acked"])
+
+    def test_cd32_send_joystick_mapping_and_joy_coexistence(self):
+        class Cd32IPC(FakeIPC):
+            def __init__(self):
+                super().__init__()
+                self.modes = {0: 0, 1: 7}
+
+            def request(self, line, timeout=15):
+                self.lines.append(line)
+                cmd, *args = line.split("\t")
+                if cmd == "GET_JOYPORT_MODE":
+                    m = self.modes[int(args[0])]
+                    return f"OK\t{m}\tmode{m}"
+                if cmd == "SET_JOYPORT_MODE":
+                    self.modes[int(args[0])] = int(args[1])
+                    return "OK"
+                if cmd == "WRITE_MEM":
+                    self.mem[int(args[0], 0)] = int(args[2], 0)
+                    return "OK"
+                return "OK"
+
+        os.makedirs(WORK_TMP, exist_ok=True)
+        ipc = Cd32IPC()
+        rq = hostreq.Requests(ipc, WORK_TMP, options={"joyport1": "kbd1", "joyport1mode": "cd32joy"})
+        # joy directions on port 1 keep CD32 mode 7 intact
+        rq.offer(req(1, 1, "joy", args={"port": 1, "dirs": "ul", "fire": 0}), "serial")
+        # cd32pad yellow (0x04 -> IPC 0x08) preserves held "ul" directions (5)
+        rq.offer(req(2, 2, "cd32pad", args={"port": 1, "buttons": 0x04}), "serial")
+        # joy direction update without fire preserves CD32 buttons (0x08)
+        rq.offer(req(3, 3, "joy", args={"port": 1, "dirs": "r"}), "serial")
+        # cd32pad blue+red (0x03 -> IPC 0x03) and explicit release
+        rq.offer(req(4, 4, "cd32pad", args={"port": 1, "buttons": 0x03, "dirs": ""}), "serial")
+        rq.offer(req(5, 5, "cd32pad", args={"port": 1, "buttons": 0x7f}), "serial")
+        rq.offer(req(6, 6, "cd32pad", args={"port": 1, "buttons": 0}), "serial")
+        made = rq.service(0x100)
+        self.assertTrue(all(h["acked"] for h in made), made)
+        self.assertEqual(ipc.modes[1], 7)
+        sends = [ln for ln in ipc.lines if ln.startswith("SEND_JOYSTICK")]
+        self.assertEqual(sends, [
+            "SEND_JOYSTICK\t1\t5\t0",
+            "SEND_JOYSTICK\t1\t5\t8",
+            "SEND_JOYSTICK\t1\t2\t8",
+            "SEND_JOYSTICK\t1\t0\t3",
+            "SEND_JOYSTICK\t1\t0\t127",
+            "SEND_JOYSTICK\t1\t0\t0",
+        ])
+        # Verify all 7 single-button mappings from serial order to Amiberry IPC order
+        for guest_bit, ipc_bit in ((0x01, 0x02), (0x02, 0x01), (0x04, 0x08), (0x08, 0x04),
+                                   (0x10, 0x20), (0x20, 0x10), (0x40, 0x40), (0x55, 0x6a), (0x2a, 0x15)):
+            self.assertEqual(hostreq._cd32_to_ipc_buttons(guest_bit), ipc_bit)
 
     def test_cd32_entry_has_the_pad(self):
         from amitorture import matrix

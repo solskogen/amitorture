@@ -132,12 +132,13 @@ static const char *a_end(void)
 }
 
 /* ------------------------------------------------------------ host gating */
-enum { H_WAIT, H_KEY, H_MOUSE, H_JOY, H_CD32, H_N };
-static const char *const hname[H_N] = { "wait", "key", "mouse", "joy", "cd32pad" };
+enum { H_WAIT, H_KEY, H_MOUSE, H_JOY, H_JOY0, H_CD32, H_N };
+static const char *const hname[H_N] = { "wait", "key", "mouse", "joy", "joy", "cd32pad" };
 static const char *const hwhy[H_N] = {
     "host did not act on request wait",
     "host did not act on request key",
     "host did not act on request mouse",
+    "host did not act on request joy",
     "host did not act on request joy",
     "host did not act on request cd32pad",
 };
@@ -1049,13 +1050,22 @@ static void mouse_tests(void)
 }
 
 /* ============================================================ joystick */
-static int joy_req(const char *dirs, int fire)
+/* Test non-zero directions before centred ("") so a port previously driven
+ * by the mouse (port 0) updates JOYxDAT before centred is checked. */
+static const char *const joy_pos[9] = { "u", "d", "l", "r", "ul", "ur", "dl", "dr", "" };
+
+static int joy_req_port(int port, const char *dirs, int fire)
 {
     a_begin();
-    a_int("port", 1);
+    a_int("port", port);
     a_str("dirs", dirs);
     a_int("fire", fire);
-    return req(H_JOY, "joy", a_end());
+    return req(port ? H_JOY : H_JOY0, "joy", a_end());
+}
+
+static int joy_req(const char *dirs, int fire)
+{
+    return joy_req_port(1, dirs, fire);
 }
 
 /* HRM ch. 8: right = X1, left = Y1, down = X1^X0, up = Y1^Y0 */
@@ -1074,53 +1084,60 @@ static UBYTE dirs_mask(const char *s)
     return m;
 }
 
-static int joy_dir_level(int unused)
+static int joy_dir_level(int port)
 {
-    (void)unused;
-    return joy_decode(CRD(R_JOY1DAT));
+    return joy_decode(CRD(port ? R_JOY1DAT : R_JOY0DAT));
+}
+
+static void joy_dir_case(const char *id, int port)
+{
+    UBYTE got[9];
+    UWORD raw[9];
+    int i, r = 1, bad = -1, kind = port ? H_JOY : H_JOY0;
+    ULONG f;
+
+    for (i = 0; i < 9; i++) {
+        r = joy_req_port(port, joy_pos[i], 0);
+        if (r <= 0)
+            break;
+        (void)wait_level(joy_dir_level, port, dirs_mask(joy_pos[i]), &f);
+        /* wait_level returns want or !want; re-read the real value */
+        raw[i] = CRD(port ? R_JOY1DAT : R_JOY0DAT);
+        got[i] = joy_decode(raw[i]);
+        if (bad < 0 && got[i] != dirs_mask(joy_pos[i]))
+            bad = i;
+    }
+    if (r > 0)
+        (void)joy_req_port(port, "", 0);
+    if (r <= 0)
+        host_untestable(id, kind, r);
+    else if (bad < 0)
+        amt_case(id, AMT_ST_PASS, 0);
+    else {
+        amt_case_open(id, AMT_ST_FAIL);
+        json_obj("expect");
+        json_str("dirs", joy_pos[bad]);
+        json_hexn("decoded_urdl", dirs_mask(joy_pos[bad]), 1);
+        json_obj_end();
+        json_obj("got");
+        json_hexn("decoded_urdl", got[bad], 1);
+        json_hexn(port ? "joy1dat" : "joy0dat", raw[bad], 4);
+        json_obj_end();
+        json_obj("in");
+        json_int("port", port);
+        json_str("bits", "decoded: bit0 right=X1, bit1 left=Y1, bit2 down=X1^X0, bit3 up=Y1^Y0");
+        json_obj_end();
+        json_str("why", "HRM ch. 8 joystick: JOYxDAT right = bit 1, left = bit 9, down = bit 1 XOR bit 0, "
+                 "up = bit 9 XOR bit 8");
+        amt_case_close();
+    }
 }
 
 static void joy_tests(void)
 {
-    static const char *const pos[9] = { "", "u", "d", "l", "r", "ul", "ur", "dl", "dr" };
-    UBYTE got[9];
-    UWORD raw[9];
-    int i, r = 1, bad = -1;
-    ULONG f;
+    int r;
 
-    for (i = 0; i < 9; i++) {
-        r = joy_req(pos[i], 0);
-        if (r <= 0)
-            break;
-        got[i] = (UBYTE)wait_level(joy_dir_level, 0, dirs_mask(pos[i]), &f);
-        /* wait_level returns want or !want; re-read the real value */
-        raw[i] = CRD(R_JOY1DAT);
-        got[i] = joy_decode(raw[i]);
-        if (bad < 0 && got[i] != dirs_mask(pos[i]))
-            bad = i;
-    }
-    if (r <= 0)
-        host_untestable("joy_directions", H_JOY, r);
-    else if (bad < 0)
-        amt_case("joy_directions", AMT_ST_PASS, 0);
-    else {
-        amt_case_open("joy_directions", AMT_ST_FAIL);
-        json_obj("expect");
-        json_str("dirs", pos[bad]);
-        json_hexn("decoded_urdl", dirs_mask(pos[bad]), 1);
-        json_obj_end();
-        json_obj("got");
-        json_hexn("decoded_urdl", got[bad], 1);
-        json_hexn("joy1dat", raw[bad], 4);
-        json_obj_end();
-        json_obj("in");
-        json_int("port", 1);
-        json_str("bits", "decoded: bit0 right=X1, bit1 left=Y1, bit2 down=X1^X0, bit3 up=Y1^Y0");
-        json_obj_end();
-        json_str("why", "HRM ch. 8 joystick: JOY1DAT right = bit 1, left = bit 9, down = bit 1 XOR bit 0, "
-                 "up = bit 9 XOR bit 8");
-        amt_case_close();
-    }
+    joy_dir_case("joy_directions", 1);
 
     /* fire 1: CIA-A PRA bit 7 /FIR1 */
     {
@@ -1206,6 +1223,72 @@ static void joy_tests(void)
             }
         }
     }
+
+    /* port 0 digital joystick: JOY0DAT directions + PRA bit 6 (/FIR0) & POTINP bit 10 (DATLY) */
+    joy_dir_case("joy0_directions", 0);
+    {
+        int rel0, prs0, rel1, rel20, prs2, rel21;
+        CWR(R_POTGO, POTGO_IDLE);
+        wait_lines(16);
+        if ((r = joy_req_port(0, "", 0)) <= 0) {
+            host_untestable("joy0_fire", H_JOY0, r);
+        } else {
+            rel0 = wait_level(mouse_btn_level, B_LEFT, 1, 0);
+            rel20 = wait_level(mouse_btn_level, B_RIGHT, 1, 0);
+            if ((r = joy_req_port(0, "", 1)) <= 0) {
+                host_untestable("joy0_fire", H_JOY0, r);
+            } else {
+                prs0 = wait_level(mouse_btn_level, B_LEFT, 0, 0);
+                if ((r = joy_req_port(0, "", 0)) <= 0) {
+                    host_untestable("joy0_fire", H_JOY0, r);
+                } else {
+                    rel1 = wait_level(mouse_btn_level, B_LEFT, 1, 0);
+                    if ((r = joy_req_port(0, "", 2)) <= 0) {
+                        host_untestable("joy0_fire", H_JOY0, r);
+                    } else {
+                        prs2 = wait_level(mouse_btn_level, B_RIGHT, 0, 0);
+                        if ((r = joy_req_port(0, "", 0)) <= 0) {
+                            host_untestable("joy0_fire", H_JOY0, r);
+                        } else {
+                            rel21 = wait_level(mouse_btn_level, B_RIGHT, 1, 0);
+                            a_begin();
+                            a_int("port", 0);
+                            a_str("dirs", "");
+                            a_int("fire", 0);
+                            a_int("restore", 1);
+                            (void)req(H_JOY0, "joy", a_end());
+                            if (rel0 == 1 && prs0 == 0 && rel1 == 1 &&
+                                rel20 == 1 && prs2 == 0 && rel21 == 1)
+                                amt_case("joy0_fire", AMT_ST_PASS, 0);
+                            else {
+                                amt_case_open("joy0_fire", AMT_ST_FAIL);
+                                json_obj("expect");
+                                json_str("pra_bit6", "1,0,1");
+                                json_str("potinp_bit10", "1,0,1");
+                                json_obj_end();
+                                json_obj("got");
+                                json_int("fire1_released", rel0);
+                                json_int("fire1_pressed", prs0);
+                                json_int("fire1_released_again", rel1);
+                                json_int("fire2_released", rel20);
+                                json_int("fire2_pressed", prs2);
+                                json_int("fire2_released_again", rel21);
+                                json_obj_end();
+                                json_obj("in");
+                                json_int("port", 0);
+                                json_hexn("potgo", POTGO_IDLE, 4);
+                                json_obj_end();
+                                json_str("why", "HRM ch. 8 / A POTGO: port 0 primary fire is pin 6 (CIA-A PRA "
+                                         "bit 6 /FIR0) and secondary fire is pin 9 (POTINP bit 10 DATLY with "
+                                         "POTGO=$FF00), both active low");
+                                amt_case_close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /* ============================================================ CD32 pad */
@@ -1243,6 +1326,15 @@ static int cd32_req(int mask)
 {
     a_begin();
     a_int("port", 1);
+    a_int("buttons", mask);
+    return req(H_CD32, "cd32pad", a_end());
+}
+
+static int cd32_req_dir(const char *dirs, int mask)
+{
+    a_begin();
+    a_int("port", 1);
+    a_str("dirs", dirs);
     a_int("buttons", mask);
     return req(H_CD32, "cd32pad", a_end());
 }
@@ -1313,6 +1405,7 @@ static void cd32_tests(void)
         host_untestable("cd32_buttons_single", H_CD32, -1);
         host_untestable("cd32_buttons_combo", H_CD32, -1);
         host_untestable("cd32_normal_mode", H_CD32, -1);
+        host_untestable("cd32_directions", H_CD32, -1);
         return;
     }
     v = cd32_wait(0x0ff);
@@ -1399,6 +1492,61 @@ static void cd32_tests(void)
                          "blue = second fire on pin 9 (POTINP bit 14), low while pressed");
                 amt_case_close();
             }
+        }
+    }
+    /* JOY1DAT directions in CD32 pad mode alongside serial buttons */
+    {
+        static const UBYTE masks[9] = { 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x55, 0x00 };
+        UWORD braw = 0, bbtn = 0;
+        UBYTE bd0 = 0, bd1 = 0;
+        int badi = -1;
+        ULONG f;
+        r = 1;
+        for (i = 0; i < 9; i++) {
+            UBYTE want_d = dirs_mask(joy_pos[i]), d0, d1;
+            UWORD want_b = (UWORD)(0x0ff & ~masks[i]), raw, btn;
+            r = cd32_req_dir(joy_pos[i], masks[i]);
+            if (r <= 0)
+                break;
+            (void)wait_level(joy_dir_level, 1, want_d, &f);
+            raw = CRD(R_JOY1DAT);
+            d0 = joy_decode(raw);
+            btn = cd32_wait(want_b);
+            d1 = joy_decode(CRD(R_JOY1DAT));
+            if (badi < 0 && (d0 != want_d || d1 != want_d || btn != want_b)) {
+                badi = i;
+                braw = raw;
+                bd0 = d0;
+                bd1 = d1;
+                bbtn = btn;
+            }
+        }
+        if (r > 0)
+            (void)cd32_req_dir("", 0);
+        if (r <= 0)
+            host_untestable("cd32_directions", H_CD32, r);
+        else if (badi < 0)
+            amt_case("cd32_directions", AMT_ST_PASS, 0);
+        else {
+            amt_case_open("cd32_directions", AMT_ST_FAIL);
+            json_obj("expect");
+            json_str("dirs", joy_pos[badi]);
+            json_hexn("decoded_urdl", dirs_mask(joy_pos[badi]), 1);
+            json_hexn("reads", (UWORD)(0x0ff & ~masks[badi]), 3);
+            json_obj_end();
+            json_obj("got");
+            json_hexn("decoded_before_shift", bd0, 1);
+            json_hexn("decoded_after_shift", bd1, 1);
+            json_hexn("joy1dat", braw, 4);
+            json_hexn("reads", bbtn, 3);
+            json_obj_end();
+            json_obj("in");
+            json_int("port", 1);
+            json_hexn("buttons", masks[badi], 2);
+            json_obj_end();
+            json_str("why", "CD32 pad directions must decode in JOY1DAT (right=X1, left=Y1, down=X1^X0, "
+                     "up=Y1^Y0) alongside serial button reads without being disturbed by the shift clock");
+            amt_case_close();
         }
     }
     cd32_req(0);

@@ -1045,11 +1045,15 @@ static ULONG ucaps;
 #define UB(o) ((volatile UBYTE *)(U + (o)))
 #define UW(o) ((volatile UWORD *)(U + (o)))
 #define UL(o) ((volatile ULONG *)(U + (o)))
-#define S0 0x100              /* stream 1 */
+#define S0 UAESND_STREAM0     /* stream 1 ($0100) */
+#define S1 UAESND_STREAM1     /* stream 2 ($0200) */
 
 static volatile ULONG u_irq, u_spur, u_t0, u_t1, u_bad_status;
 static volatile UBYTE u_expected_status;
 static volatile UBYTE u_seq[8], u_last_status;
+static volatile UBYTE um_mask;
+static volatile ULONG um_irq[2];
+static volatile UBYTE um_seq[2][8], um_last[2];
 
 static void hook_uae(ULONG pending)
 {
@@ -1069,6 +1073,40 @@ static void hook_uae(ULONG pending)
             u_last_status = v;
             u_irq++;
         } else
+            u_spur++;
+        CREG(R_INTREQ) = INT_EXTER;
+        CREG(R_INTREQ) = INT_EXTER;
+        (void)CREG(R_INTREQR);
+    }
+}
+
+static void hook_uae_multi(ULONG pending)
+{
+    if (storm_check())
+        return;
+    if (pending & INT_EXTER) {
+        int handled = 0;
+        if ((um_mask & 1) && (es_rb(UB(S0 + 0x8b)) & 0x80)) {
+            UBYTE v = es_rb(UB(S0 + 0x87));
+            if (v & 0x80) {
+                if (um_irq[0] < 8)
+                    um_seq[0][um_irq[0]] = v;
+                um_last[0] = v;
+                um_irq[0]++;
+                handled = 1;
+            }
+        }
+        if ((um_mask & 2) && (es_rb(UB(S1 + 0x8b)) & 0x80)) {
+            UBYTE v = es_rb(UB(S1 + 0x87));
+            if (v & 0x80) {
+                if (um_irq[1] < 8)
+                    um_seq[1][um_irq[1]] = v;
+                um_last[1] = v;
+                um_irq[1]++;
+                handled = 1;
+            }
+        }
+        if (!handled)
             u_spur++;
         CREG(R_INTREQ) = INT_EXTER;
         CREG(R_INTREQ) = INT_EXTER;
@@ -1526,6 +1564,480 @@ static void uaesnd_board(const struct amt_probe_board *bd)
              "stay unchanged)", "started_allocfail", 12 << 8, ((ULONG)started << 8) | (daf & 0xff),
              "12 times: $180 = set (1102 frames, 22050 Hz, silent), wait for the end");
     }
+
+    /* ---- 16-bit & 32-bit stereo formats (gated on UAESND_CAP_24_32BIT) */
+    if (ucaps & UAESND_CAP_24_32BIT) {
+        ULONG set16, set32, addr16, addr32, irqs16, irqs32, spur16, spur32, storm16, storm32;
+        UBYTE s16_0, s16_1, s32_0, s32_1, st16, st32;
+        int ok16, ok32;
+        for (k = 0; k < 2048; k += 4)
+            es_wl((volatile ULONG *)(UR + 0x4000 + k), 0);
+        for (k = 0; k < 4096; k += 4)
+            es_wl((volatile ULONG *)(UR + 0x5000 + k), 0);
+        set16 = uaesnd_set_write_ex(UR, 0x540, UR + 0x4000, 512, 22050UL << 8, 0, 0, 0, 0,
+                                    2, 0x41, 0x03, 0, 0, 0);
+        es_wb(UB(S0 + 0x8f), 0x03);
+        u_play_and_wait(set16, 0x82, 100);
+        spur16 = u_spur;
+        storm16 = irq_storm;
+        irqs16 = u_irq;
+        s16_0 = u_seq[0];
+        s16_1 = u_seq[1];
+        addr16 = es_rl(UL(S0 + 4));
+        st16 = es_rb(UB(S0 + 0x93));
+        es_wl(UL(S0 + 0x80), 0);
+
+        set32 = uaesnd_set_write_ex(UR, 0x580, UR + 0x5000, 512, 22050UL << 8, 0, 0, 0, 0,
+                                    2, 0x43, 0x03, 0, 0, 0);
+        es_wb(UB(S0 + 0x8f), 0x03);
+        u_play_and_wait(set32, 0x82, 100);
+        spur32 = u_spur;
+        storm32 = irq_storm;
+        irqs32 = u_irq;
+        s32_0 = u_seq[0];
+        s32_1 = u_seq[1];
+        addr32 = es_rl(UL(S0 + 4));
+        st32 = es_rb(UB(S0 + 0x93));
+        es_wl(UL(S0 + 0x80), 0);
+
+        ok16 = !storm16 && irqs16 == 2 && (s16_0 & 0x87) == 0x81 && (s16_1 & 0x87) == 0x82 &&
+               (st16 & 1) == 0 && addr16 == UR + 0x4000 + 2048UL;
+        ok32 = !storm32 && irqs32 == 2 && (s32_0 & 0x87) == 0x81 && (s32_1 & 0x87) == 0x82 &&
+               (st32 & 1) == 0 && addr32 == UR + 0x5000 + 4096UL;
+        if (spur16 || spur32)
+            amt_case("uaesnd_formats_32bit_stereo", AMT_ST_UNTESTABLE,
+                     "shared INT6 activity without uaesnd pending status");
+        else if (ok16 && ok32)
+            amt_case("uaesnd_formats_32bit_stereo", AMT_ST_PASS, 0);
+        else {
+            amt_case_open("uaesnd_formats_32bit_stereo", AMT_ST_FAIL);
+            json_obj("expect");
+            json_int("irqs_each", 2);
+            json_hex("end_addr_s16_stereo", UR + 0x4000 + 2048UL);
+            json_hex("end_addr_s32_stereo", UR + 0x5000 + 4096UL);
+            json_obj_end();
+            json_obj("got");
+            json_int("irqs_s16", (long)irqs16);
+            json_hexn("seq_s16_0", s16_0, 2);
+            json_hexn("seq_s16_1", s16_1, 2);
+            json_hex("end_addr_s16", addr16);
+            json_hexn("st_s16", st16, 2);
+            json_int("irqs_s32", (long)irqs32);
+            json_hexn("seq_s32_0", s32_0, 2);
+            json_hexn("seq_s32_1", s32_1, 2);
+            json_hex("end_addr_s32", addr32);
+            json_hexn("st_s32", st32, 2);
+            json_obj_end();
+            json_str("why", "with UAESND_CAP_24_32BIT set, 16-bit (bitmode=1, 2 bytes/sample) and 32-bit "
+                     "(bitmode=3, 4 bytes/sample) stereo (ch=2) one-shot sets must play to completion, "
+                     "fire start/end IRQs ($81/$82), and advance the sample pointer by frames*ch*bytes");
+            json_obj("ctx");
+            json_str("board", uz3 ? "uaesnd_z3" : "uaesnd_z2");
+            json_hex("base", U);
+            json_obj_end();
+            amt_case_close();
+        }
+    } else
+        amt_case("uaesnd_formats_32bit_stereo", AMT_ST_SKIP, "no 24/32-bit sample capability ($0098 bit 0)");
+
+    /* ---- mono panning acceptance and live updates (gated on UAESND_CAP_MONO_HPAN) */
+    if (ucaps & UAESND_CAP_MONO_HPAN) {
+        ULONG inv0 = (ucaps & UAESND_CAP_DIAGNOSTICS) ? es_rl(UL(UAESND_DIAG_INVALID_SET)) : 0;
+        ULONG inv_d;
+        int a1, a2;
+        UWORD px1, py1, px2, py2;
+        setaddr = uaesnd_set_write_ex(UR, 0x5c0, UR + 0x3000, 2205, 22050UL << 8, UR + 0x3000, 2205, 0xffff,
+                                      0, 1, 0x40, 0, 0, 16384, 8192);
+        es_wl(UL(0xf0), 0x00000001);
+        es_wl(UL(S0 + 0x80), setaddr);
+        u_wait_frames(3);
+        a1 = (es_rb(UB(S0 + 0x93)) & 1) != 0;
+        px1 = es_rw(UW(S0 + 36));
+        py1 = es_rw(UW(S0 + 38));
+        /* live writes to current-set panx (+36) and pany (+38) while playing */
+        es_ww(UW(S0 + 36), (UWORD)-16384);
+        es_ww(UW(S0 + 38), 0x1234);
+        u_wait_frames(3);
+        a2 = (es_rb(UB(S0 + 0x93)) & 1) != 0;
+        px2 = es_rw(UW(S0 + 36));
+        py2 = es_rw(UW(S0 + 38));
+        es_wl(UL(S0 + 0x80), 0);
+        u_wait_frames(2);
+        inv_d = (ucaps & UAESND_CAP_DIAGNOSTICS) ? es_rl(UL(UAESND_DIAG_INVALID_SET)) - inv0 : 0;
+        ok = a1 && a2 && px1 == 0x4000 && py1 == 0x2000 && px2 == 0xc000 && py2 == 0x1234 && inv_d == 0;
+        if (ok)
+            amt_case("uaesnd_mono_pan", AMT_ST_PASS, 0);
+        else {
+            amt_case_open("uaesnd_mono_pan", AMT_ST_FAIL);
+            json_obj("expect");
+            json_int("active_initial", 1);
+            json_int("active_after_live_write", 1);
+            json_hexn("panx_initial", 0x4000, 4);
+            json_hexn("pany_initial", 0x2000, 4);
+            json_hexn("panx_live", 0xc000, 4);
+            json_hexn("pany_live", 0x1234, 4);
+            json_int("invalid_set_delta", 0);
+            json_obj_end();
+            json_obj("got");
+            json_int("active_initial", a1);
+            json_int("active_after_live_write", a2);
+            json_hexn("panx_initial", px1, 4);
+            json_hexn("pany_initial", py1, 4);
+            json_hexn("panx_live", px2, 4);
+            json_hexn("pany_live", py2, 4);
+            json_int("invalid_set_delta", (long)inv_d);
+            json_obj_end();
+            json_str("why", "with UAESND_CAP_MONO_HPAN set, non-zero panx/pany (+36/+38) must be accepted "
+                     "(not rejected as invalid set) and live word writes to +36/+38 during playback must "
+                     "take effect without stopping the stream");
+            json_obj("ctx");
+            json_str("board", uz3 ? "uaesnd_z3" : "uaesnd_z2");
+            json_hex("base", U);
+            json_obj_end();
+            amt_case_close();
+        }
+    } else
+        amt_case("uaesnd_mono_pan", AMT_ST_SKIP, "no mono horizontal panning capability ($0098 bit 1)");
+
+    /* ---- multi-stream: stream 2 alone ($0200), then concurrent streams 1+2 */
+    {
+        ULONG set1, set2, t0;
+        ULONG s2_irqs, c0_irqs, c1_irqs, ms_spur;
+        UBYTE s2_q0, s2_q1, c0_q0, c0_q1, c1_q0, c1_q1, st0, st1, st2_solo;
+        int ms_storm = 0, ok_solo, ok_both;
+
+        es_wl(UL(0xe0), 0x00000003);              /* allocate streams 1 & 2 */
+        set2 = u_set(0x600, UR + 0x3000, 1102, 22050UL << 8, 0, 0, 0, 0, 0x03);
+        u_spur = 0;
+        irq_entries = irq_storm = 0;
+        um_mask = 2;
+        um_irq[0] = um_irq[1] = 0;
+        um_last[0] = um_last[1] = 0;
+        um_seq[1][0] = um_seq[1][1] = 0;
+        es_wb(UB(S0 + 0x8f), 0);
+        es_wb(UB(S1 + 0x8f), 0x03);
+        es_wl(UL(0xf4), 0x00000002);
+        CREG(R_INTREQ) = INT_EXTER;
+        amt_irq_hook[6] = hook_uae_multi;
+        CREG(R_INTENA) = 0x8000 | INT_EXTER;
+        es_wl(UL(0xf0), 0x00000002);
+        es_wl(UL(S1 + 0x80), set2);
+        t0 = frames();
+        while (frames() - t0 < 100) {
+            if (um_irq[1] && (um_last[1] & 0x82) == 0x82)
+                break;
+        }
+        u_wait_frames(3);
+        CREG(R_INTENA) = INT_EXTER;
+        amt_irq_hook[6] = 0;
+        CREG(R_INTREQ) = INT_EXTER;
+        s2_irqs = um_irq[1];
+        s2_q0 = um_seq[1][0];
+        s2_q1 = um_seq[1][1];
+        st2_solo = es_rb(UB(S1 + 0x93));
+        ms_spur = u_spur;
+        ms_storm |= (int)irq_storm;
+        es_wl(UL(S1 + 0x80), 0);
+
+        /* concurrent streams 1 + 2 */
+        set1 = u_set(0x640, UR + 0x3000, 1102, 22050UL << 8, 0, 0, 0, 0, 0x03);
+        set2 = u_set(0x680, UR + 0x3000, 1653, 22050UL << 8, 0, 0, 0, 0, 0x03);
+        u_spur = 0;
+        irq_entries = irq_storm = 0;
+        um_mask = 3;
+        um_irq[0] = um_irq[1] = 0;
+        um_last[0] = um_last[1] = 0;
+        um_seq[0][0] = um_seq[0][1] = 0;
+        um_seq[1][0] = um_seq[1][1] = 0;
+        es_wb(UB(S0 + 0x8f), 0x03);
+        es_wb(UB(S1 + 0x8f), 0x03);
+        es_wl(UL(0xf4), 0x00000003);
+        CREG(R_INTREQ) = INT_EXTER;
+        amt_irq_hook[6] = hook_uae_multi;
+        CREG(R_INTENA) = 0x8000 | INT_EXTER;
+        es_wl(UL(0xf0), 0x00000003);
+        es_wl(UL(S0 + 0x80), set1);
+        es_wl(UL(S1 + 0x80), set2);
+        t0 = frames();
+        while (frames() - t0 < 120) {
+            if (um_irq[0] && (um_last[0] & 0x82) == 0x82 &&
+                um_irq[1] && (um_last[1] & 0x82) == 0x82)
+                break;
+        }
+        u_wait_frames(3);
+        CREG(R_INTENA) = INT_EXTER;
+        amt_irq_hook[6] = 0;
+        CREG(R_INTREQ) = INT_EXTER;
+        c0_irqs = um_irq[0];
+        c1_irqs = um_irq[1];
+        c0_q0 = um_seq[0][0];
+        c0_q1 = um_seq[0][1];
+        c1_q0 = um_seq[1][0];
+        c1_q1 = um_seq[1][1];
+        st0 = es_rb(UB(S0 + 0x93));
+        st1 = es_rb(UB(S1 + 0x93));
+        ms_spur += u_spur;
+        ms_storm |= (int)irq_storm;
+
+        /* restore single-stream allocation */
+        es_wb(UB(S1 + 0x8f), 0);
+        es_wl(UL(S1 + 0x80), 0);
+        es_wl(UL(S0 + 0x80), 0);
+        es_wl(UL(0xf0), 0);
+        es_wl(UL(0xf4), 0x00000001);
+        es_wl(UL(0xe0), 0x00000001);
+
+        ok_solo = s2_irqs == 2 && (s2_q0 & 0x87) == 0x81 && (s2_q1 & 0x87) == 0x82 && (st2_solo & 1) == 0;
+        ok_both = c0_irqs == 2 && (c0_q0 & 0x87) == 0x81 && (c0_q1 & 0x87) == 0x82 && (st0 & 1) == 0 &&
+                  c1_irqs == 2 && (c1_q0 & 0x87) == 0x81 && (c1_q1 & 0x87) == 0x82 && (st1 & 1) == 0;
+        if (ms_spur)
+            amt_case("uaesnd_multistream", AMT_ST_UNTESTABLE,
+                     "shared INT6 activity without uaesnd pending status");
+        else if (ok_solo && ok_both && !ms_storm)
+            amt_case("uaesnd_multistream", AMT_ST_PASS, 0);
+        else {
+            amt_case_open("uaesnd_multistream", AMT_ST_FAIL);
+            json_obj("expect");
+            json_int("solo_s2_irqs", 2);
+            json_int("concurrent_s1_irqs", 2);
+            json_int("concurrent_s2_irqs", 2);
+            json_int("stopped", 1);
+            json_obj_end();
+            json_obj("got");
+            json_int("solo_s2_irqs", (long)s2_irqs);
+            json_hexn("solo_s2_q0", s2_q0, 2);
+            json_hexn("solo_s2_q1", s2_q1, 2);
+            json_hexn("solo_s2_st", st2_solo, 2);
+            json_int("conc_s1_irqs", (long)c0_irqs);
+            json_hexn("conc_s1_q0", c0_q0, 2);
+            json_hexn("conc_s1_q1", c0_q1, 2);
+            json_hexn("conc_s1_st", st0, 2);
+            json_int("conc_s2_irqs", (long)c1_irqs);
+            json_hexn("conc_s2_q0", c1_q0, 2);
+            json_hexn("conc_s2_q1", c1_q1, 2);
+            json_hexn("conc_s2_st", st1, 2);
+            json_bool("storm", ms_storm);
+            json_obj_end();
+            json_str("why", "stream 2 ($0200) alone and concurrent streams 1+2 ($0100+$0200) must each "
+                     "deliver start/end IRQs ($81/$82) and stop cleanly ($x93 bit 0 = 0)");
+            json_obj("ctx");
+            json_str("board", uz3 ? "uaesnd_z3" : "uaesnd_z2");
+            json_hex("base", U);
+            json_obj_end();
+            amt_case_close();
+        }
+    }
+
+    /* ---- diagnostics IRQ counters ($009C, $00B0, $00B4; gated on UAESND_CAP_DIAGNOSTICS) */
+    if (ucaps & UAESND_CAP_DIAGNOSTICS) {
+        ULONG dver, si0, ti0, si1, ti1, si2, ti2, si3, ti3, dsi_t, dti_t, dsi_p, dti_p;
+        ULONG spur_d = 0, storm_d = 0;
+
+        dver = es_rl(UL(UAESND_DIAG_VERSION));
+        si0 = es_rl(UL(UAESND_DIAG_STREAM_IRQS));
+        ti0 = es_rl(UL(UAESND_DIAG_TIMER_IRQS));
+        u_irq = u_spur = u_bad_status = 0;
+        u_expected_status = 0x90;
+        irq_entries = irq_storm = 0;
+        es_wl(UL(0xf4), 0x00000001);
+        es_wb(UB(S0 + 0x8f), 0x10);
+        CREG(R_INTREQ) = INT_EXTER;
+        amt_irq_hook[6] = hook_uae;
+        CREG(R_INTENA) = 0x8000 | INT_EXTER;
+        es_wl(UL(S0 + 0x94), 200UL << 8);
+        u_wait_frames(5);
+        es_wl(UL(S0 + 0x94), 0);
+        u_wait_frames(2);
+        CREG(R_INTENA) = INT_EXTER;
+        amt_irq_hook[6] = 0;
+        CREG(R_INTREQ) = INT_EXTER;
+        u_expected_status = 0;
+        spur_d += u_spur;
+        storm_d |= irq_storm;
+        si1 = es_rl(UL(UAESND_DIAG_STREAM_IRQS));
+        ti1 = es_rl(UL(UAESND_DIAG_TIMER_IRQS));
+
+        si2 = si1;
+        ti2 = ti1;
+        setaddr = u_set(0x6c0, UR + 0x3000, 512, 22050UL << 8, 0, 0, 0, 0, 0x03);
+        es_wb(UB(S0 + 0x8f), 0x03);
+        u_play_and_wait(setaddr, 0x82, 100);
+        spur_d += u_spur;
+        storm_d |= irq_storm;
+        es_wl(UL(S0 + 0x80), 0);
+        si3 = es_rl(UL(UAESND_DIAG_STREAM_IRQS));
+        ti3 = es_rl(UL(UAESND_DIAG_TIMER_IRQS));
+
+        dsi_t = si1 - si0;
+        dti_t = ti1 - ti0;
+        dsi_p = si3 - si2;
+        dti_p = ti3 - ti2;
+        if (spur_d)
+            amt_case("uaesnd_diag_irqs", AMT_ST_UNTESTABLE,
+                     "shared INT6 activity without uaesnd pending status");
+        else if (dver == 1 && dti_t > 0 && dsi_t >= dti_t && dsi_p > 0 && dti_p == 0 && !storm_d)
+            amt_case("uaesnd_diag_irqs", AMT_ST_PASS, 0);
+        else {
+            amt_case_open("uaesnd_diag_irqs", AMT_ST_FAIL);
+            json_obj("expect");
+            json_int("diag_version", 1);
+            json_str("timer_delta", "> 0 and stream_irq_delta >= timer_delta");
+            json_str("play_delta", "stream_irq_delta > 0 and timer_delta == 0");
+            json_obj_end();
+            json_obj("got");
+            json_int("diag_version", (long)dver);
+            json_int("timer_stream_irq_delta", (long)dsi_t);
+            json_int("timer_irq_delta", (long)dti_t);
+            json_int("play_stream_irq_delta", (long)dsi_p);
+            json_int("play_timer_irq_delta", (long)dti_p);
+            json_bool("storm", storm_d);
+            json_obj_end();
+            json_str("why", "diagnostics: $009C diag_version must be 1; timer IRQs increment $00B4 "
+                     "(timer_irq_count) and $00B0 (stream_irq_count); stream playback increments $00B0 "
+                     "without incrementing $00B4");
+            json_obj("ctx");
+            json_str("board", uz3 ? "uaesnd_z3" : "uaesnd_z2");
+            json_hex("base", U);
+            json_obj_end();
+            amt_case_close();
+        }
+    } else
+        amt_case("uaesnd_diag_irqs", AMT_ST_SKIP, "no diagnostics capability ($0098 bit 2)");
+
+    /* ---- capture FIFO & block-copy ABI (gated on UAESND_CAP_CAPTURE) */
+    if (ucaps & UAESND_CAP_CAPTURE) {
+        ULONG g_freq, g_thr, g_baddr = 0, g_bframes = 0;
+        ULONG st_en, st_after_clr, iq_after_ack, avail = 0;
+        ULONG bdone = 0, lerr = 0;
+        ULONG ctl_end, st_end, av_end, iq_end;
+        int has_blk = (ucaps & UAESND_CAP_CAPTURE_BLOCK) != 0;
+        int blk_err_checked = 0, blk_err_ok = 1;
+        int rw_ok, en_ok, clr_ok, stop_ok;
+
+        es_wl(UL(UAESND_CAPTURE_CONTROL), 0);
+        es_wl(UL(UAESND_CAPTURE_FREQUENCY), 22050UL);
+        g_freq = es_rl(UL(UAESND_CAPTURE_FREQUENCY));
+        es_wl(UL(UAESND_CAPTURE_THRESHOLD), 256UL);
+        g_thr = es_rl(UL(UAESND_CAPTURE_THRESHOLD));
+        rw_ok = (g_freq == 22050UL && g_thr == 256UL);
+
+        if (has_blk) {
+            es_wl(UL(UAESND_CAPTURE_BLK_ADDRESS), UR + 0x2000UL);
+            g_baddr = es_rl(UL(UAESND_CAPTURE_BLK_ADDRESS));
+            es_wl(UL(UAESND_CAPTURE_BLK_FRAMES), 16UL);
+            g_bframes = es_rl(UL(UAESND_CAPTURE_BLK_FRAMES));
+            rw_ok = rw_ok && (g_baddr == UR + 0x2000UL && g_bframes == 16UL);
+        }
+
+        es_wl(UL(UAESND_CAPTURE_CONTROL), UAESND_CAPTURE_CTL_ENABLE);
+        st_en = es_rl(UL(UAESND_CAPTURE_STATUS));
+        en_ok = ((st_en & (UAESND_CAPTURE_ST_ACTIVE | UAESND_CAPTURE_ST_UNAVAILABLE)) == UAESND_CAPTURE_ST_ACTIVE) ||
+                ((st_en & (UAESND_CAPTURE_ST_ACTIVE | UAESND_CAPTURE_ST_UNAVAILABLE)) == UAESND_CAPTURE_ST_UNAVAILABLE);
+
+        if (st_en & UAESND_CAPTURE_ST_ACTIVE) {
+            ULONG t0 = frames();
+            while (frames() - t0 < 25) {
+                avail = es_rl(UL(UAESND_CAPTURE_AVAILABLE));
+                if (avail >= 4)
+                    break;
+            }
+            es_wl(UL(UAESND_CAPTURE_INTREQ), 0);
+            iq_after_ack = es_rl(UL(UAESND_CAPTURE_INTREQ));
+            /* preserve ACTIVE bit while clearing any non-ACTIVE status bits so stop frees capture */
+            es_wl(UL(UAESND_CAPTURE_STATUS), UAESND_CAPTURE_ST_ACTIVE);
+            st_after_clr = es_rl(UL(UAESND_CAPTURE_STATUS));
+            clr_ok = (iq_after_ack == 0) && ((st_after_clr & ~UAESND_CAPTURE_ST_ACTIVE) == 0);
+            if (has_blk && avail >= 4) {
+                blk_err_checked = 1;
+                /* board's own read-only info space: valid_address() returns 0 on Z2 and Z3 */
+                es_wl(UL(UAESND_CAPTURE_BLK_ADDRESS), U + 0x0080UL);
+                es_wl(UL(UAESND_CAPTURE_BLK_FRAMES), 1UL);
+                es_wl(UL(UAESND_CAPTURE_BLK_COMMAND), UAESND_CAPTURE_BLK_CMD_COPY);
+                bdone = es_rl(UL(UAESND_CAPTURE_BLK_DONE));
+                lerr = (ucaps & UAESND_CAP_DIAGNOSTICS) ? es_rl(UL(UAESND_DIAG_LAST_ERROR))
+                                                        : UAESND_ERR_CAPTURE_BLOCK_ADDRESS;
+                blk_err_ok = (bdone == 0 && lerr == UAESND_ERR_CAPTURE_BLOCK_ADDRESS);
+            }
+        } else {
+            /* UNAVAILABLE (or neither): write-0 clears STATUS and acks INTREQ */
+            es_wl(UL(UAESND_CAPTURE_STATUS), 0);
+            st_after_clr = es_rl(UL(UAESND_CAPTURE_STATUS));
+            es_wl(UL(UAESND_CAPTURE_INTREQ), 0);
+            iq_after_ack = es_rl(UL(UAESND_CAPTURE_INTREQ));
+            clr_ok = (st_after_clr == 0 && iq_after_ack == 0);
+        }
+
+        /* leave capture stopped and clean */
+        es_wl(UL(UAESND_CAPTURE_CONTROL), 0);
+        es_wl(UL(UAESND_CAPTURE_THRESHOLD), 0);
+        if (has_blk) {
+            es_wl(UL(UAESND_CAPTURE_BLK_ADDRESS), 0);
+            es_wl(UL(UAESND_CAPTURE_BLK_FRAMES), 0);
+            es_wl(UL(UAESND_CAPTURE_BLK_DONE), 0);
+        }
+        ctl_end = es_rl(UL(UAESND_CAPTURE_CONTROL));
+        st_end = es_rl(UL(UAESND_CAPTURE_STATUS));
+        av_end = es_rl(UL(UAESND_CAPTURE_AVAILABLE));
+        iq_end = es_rl(UL(UAESND_CAPTURE_INTREQ));
+        stop_ok = ((ctl_end & UAESND_CAPTURE_CTL_ENABLE) == 0 && st_end == 0 && av_end == 0 && iq_end == 0);
+
+        if (rw_ok && en_ok && clr_ok && blk_err_ok && stop_ok) {
+            amt_case_open("uaesnd_capture_abi", AMT_ST_PASS);
+            json_obj("ctx");
+            json_hex("status_enabled", st_en);
+            json_int("avail_bytes", (long)avail);
+            json_bool("block_err_checked", blk_err_checked);
+            json_obj_end();
+            amt_case_close();
+        } else {
+            amt_case_open("uaesnd_capture_abi", AMT_ST_FAIL);
+            json_obj("expect");
+            json_int("freq", 22050);
+            json_int("threshold", 256);
+            if (has_blk) {
+                json_hex("block_address", UR + 0x2000UL);
+                json_int("block_frames", 16);
+            }
+            json_str("status_enabled", "ACTIVE ($2) or UNAVAILABLE ($1)");
+            json_int("intreq_after_ack", 0);
+            json_int("status_after_stop", 0);
+            if (blk_err_checked) {
+                json_int("block_done_invalid", 0);
+                json_int("last_error_invalid", (long)UAESND_ERR_CAPTURE_BLOCK_ADDRESS);
+            }
+            json_obj_end();
+            json_obj("got");
+            json_int("freq", (long)g_freq);
+            json_int("threshold", (long)g_thr);
+            if (has_blk) {
+                json_hex("block_address", g_baddr);
+                json_int("block_frames", (long)g_bframes);
+            }
+            json_hex("status_enabled", st_en);
+            json_hex("status_after_clr", st_after_clr);
+            json_hex("intreq_after_ack", iq_after_ack);
+            json_int("avail_bytes", (long)avail);
+            if (blk_err_checked) {
+                json_int("block_done_invalid", (long)bdone);
+                json_int("last_error_invalid", (long)lerr);
+            }
+            json_hex("control_end", ctl_end);
+            json_hex("status_end", st_end);
+            json_int("avail_end", (long)av_end);
+            json_hex("intreq_end", iq_end);
+            json_obj_end();
+            json_str("why", "capture ABI ($00C0..$00DC, $0900..$090C): FREQUENCY/THRESHOLD/BLOCK_ADDRESS/"
+                     "BLOCK_FRAMES R/W, CONTROL enable transitions STATUS to ACTIVE or UNAVAILABLE, "
+                     "write-0 acks INTREQ and clears STATUS bits, invalid BLOCK_ADDRESS sets last_error=3, "
+                     "and CONTROL=0 leaves capture stopped and clean");
+            json_obj("ctx");
+            json_str("board", uz3 ? "uaesnd_z3" : "uaesnd_z2");
+            json_hex("base", U);
+            json_obj_end();
+            amt_case_close();
+        }
+    } else
+        amt_case("uaesnd_capture_abi", AMT_ST_SKIP, "no capture capability ($0098 bit 3)");
 }
 
 static void u_cleanup(void)
@@ -1540,6 +2052,8 @@ static void u_cleanup(void)
     es_wl(UL(0xf4), 0);
     es_wl(UL(S0 + 0x94), 0);
     es_wl(UL(S0 + 0x80), 0);
+    if (ucaps & UAESND_CAP_CAPTURE)
+        es_wl(UL(UAESND_CAPTURE_CONTROL), 0);
     es_wl(UL(0xf0), 0);
     t0 = frames();
     while ((es_rb(UB(S0 + 0x93)) & 1) && frames() - t0 < 25)

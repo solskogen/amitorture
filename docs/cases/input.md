@@ -33,9 +33,9 @@ never $68-$7F (reset warning $78, CDTV keys). Keyboard lost-sync recovery is out
 - `mouse` `{"dx":n,"dy":n,"buttons":m,"port":0}`: dx/dy in mouse counts (one count = one quadrature step;
   +dx right, +dy down/toward the user); buttons absolute: bit0 left, bit1 right, bit2 middle. The host must
   deliver exactly dx/dy counts (Amiberry: mouse speed 100, no tablet/mousehack, joyport0=mouse).
-- `joy` `{"port":1,"dirs":"<subset of udlr>","fire":b}`: b bit0 = fire 1 (pin 6), bit1 = fire 2 (pin 9); state is
+- `joy` `{"port":0|1,"dirs":"<subset of udlr>","fire":b}` (optional `"restore":1` on the final release to restore a temporarily switched port mode): port 0 or 1 digital joystick; b bit0 = fire 1 (pin 6), bit1 = fire 2 (pin 9); state is
   absolute (an empty dirs string = centred).
-- `cd32pad` `{"port":1,"buttons":mask}`: mask bit0 blue, 1 red, 2 yellow, 3 green, 4 forward, 5 reverse,
+- `cd32pad` `{"port":1,"buttons":mask}` (or `{"port":1,"dirs":"<subset of udlr>","buttons":mask}` for `cd32_directions`): mask bit0 blue, 1 red, 2 yellow, 3 green, 4 forward, 5 reverse,
   6 play; absolute. A host that can attach a CD32 pad but not press its buttons may ack `buttons:0` only:
   that makes `cd32_id_released` testable.
 
@@ -66,9 +66,12 @@ never $68-$7F (reset warning $78, CDTV keys). Keyboard lost-sync recovery is out
 | `joy_directions` | joy | port 1, centred and the 8 directions: decoded right=X1, left=Y1, down=X1^X0, up=Y1^Y0 | HRM ch. 8 joystick | wrong decode bits |
 | `joy_fire` | joy | port 1 fire: CIA-A PRA bit 7 (/FIR1) 1, 0, 1 | HRM ch. 8 | wrong bit/polarity |
 | `joy_fire2` | joy | port 1 second fire: POTINP bit 14 DATRY (POTGO=$FF00) 1, 0, 1 | HRM ch. 8 / A | second button not on pin 9 |
+| `joy0_directions` | joy | port 0, centred and the 8 directions via JOY0DAT: decoded right=X1, left=Y1, down=X1^X0, up=Y1^Y0 | HRM ch. 8 joystick | port 0 joystick direction decode broken or not routed |
+| `joy0_fire` | joy | port 0 primary fire (CIA-A PRA bit 6 /FIR0) 1, 0, 1 and secondary fire (POTINP bit 10 DATLY with POTGO=$FF00) 1, 0, 1 | HRM ch. 8 / A | port 0 fire buttons not wired to PRA b6 / POTINP b10 |
 | `cd32_id_released` | cd32pad | buttons=0: the 9 reads are $0FF (7 released buttons = 1, then 1, then 0) | lowlevel.library CD32 pad protocol | no pad, or wrong shift sequence / id bits |
 | `cd32_buttons_single` | cd32pad | each of the 7 buttons alone: only its read is 0 | as above, order blue, red, yellow, green, forward, reverse, play | button order wrong |
 | `cd32_buttons_combo` | cd32pad | masks $7F, $55, $2A | as above | buttons interfere |
+| `cd32_directions` | cd32pad | port 1 in CD32 pad mode: centred and all 8 directions in JOY1DAT alongside serial button masks (verified before and after serial shift reads) | HRM ch. 8 joystick + CD32 pad protocol | CD32 pad directions missing or disturbed by serial shift clocking |
 | `uart_tsre_after_send` | no | Paula UART at the runtime's SERPER: after TBE\|TSRE, write SERDAT = $10A (8N1 newline); SERDATR TBE and TSRE (bits 13, 12) both set again within 4x the 10-bit frame time + 4 lines; `timing` cck, expect_cck (frame time; informational). Skipped with run flag `noserial` | HRM A SERDATR: TSRE = shift register empty, set when the stop bit has gone out and the buffer is empty | TSRE never set (polled senders hang) |
 | `uart_ovrun_clear` | no | INTREQ = $0800 (clear RBF): SERDATR OVRUN and RBF (bits 15, 14) read 0. Skipped with `noserial` | HRM A SERDATR: OVRUN is cleared together with RBF in INTREQ | OVRUN or RBF stays set after the clear (a receiver driver then loops) |
 | `cd32_normal_mode` | cd32pad | red+blue pressed with pin 5 high: PRA bit 7 = 0 and DATRY = 0; released: both 1 | CD32 pad 2-button mode | normal mode not emulated |

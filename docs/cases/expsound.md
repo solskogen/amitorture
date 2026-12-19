@@ -119,6 +119,11 @@ cycles; the spec states that 68000/010 word accesses are supported.
 | `stream_reuse` | 12 one-shot sets (1102 frames, 22050 Hz, silent) played one after another, each to its end: every one starts ($0193 bit 0 one frame after $0180), and with diagnostics the alloc-failure count $00A4 does not change | spec: up to 8 streams at a time; a stream that ends is released | ended streams keep their mixer stream (Amiberry up to 07708117f: the stream callback revived each ended stream as an ownerless one-channel stream), so new streams fail to allocate |
 | `repeat_irqs` | 2205 frames + repeat count 2 (1102 frames), 34.B = repeat|end: status & $86 = $84, $84, $82 | spec: repeat count, 34.B bit 2; bits 0/3 are set whenever their condition occurs, so they are masked | repeat count off by one |
 | `invalid_set` | flags = 1 (must be 0): no start, $0193 bit 0 = 0, and with diagnostics $00A0 += 1, $00B8 = 1 | spec: validation, last error 1 = invalid set | invalid sets played |
+| `formats_32bit_stereo` | gated on `UAESND_CAP_24_32BIT` ($0098 bit 0): plays 512 frames of 16-bit signed stereo (`ch=2, bitmode=$41`, 4 B/frame) and 32-bit signed stereo (`ch=2, bitmode=$43`, 8 B/frame), verifying start/end IRQs ($81/$82), clean stop, and exact sample address advance (+2048 / +4096 bytes) | spec: 32.B channels, 33.B sample type (`bitmode=3` = 4 B/sample) | 32-bit sample stride or stereo framing wrong |
+| `mono_pan` | gated on `UAESND_CAP_MONO_HPAN` ($0098 bit 1): repeating silent mono set with non-zero `panx`/`pany` (+36/+38) is accepted without incrementing `$00A0` invalid-set count, reads back, and live word writes to `+36`/`+38` during playback update while keeping the stream active | spec: +36/+38 panning accepted and live-writable | panning rejected as invalid set or live pan writes ignored/stop stream |
+| `multistream` | allocates streams 1 & 2 (`$E0 = 3`): plays stream 2 (`$0200`) solo, then streams 1 & 2 concurrently, verifying start/end IRQs ($81/$82) on each stream and clean stop (`$x93 bit 0 = 0`), then restores single-stream allocation | spec: up to 8 independent streams at `$0100..$0800` | stream 2 register decode, IRQ dispatch, or concurrent stream allocation broken |
+| `diag_irqs` | gated on `UAESND_CAP_DIAGNOSTICS` ($0098 bit 2): verifies `$009C` (`diag_version`) = 1, timer ticks increment both `$00B4` (`timer_irq_count`) and `$00B0` (`stream_irq_count`), and playback without timer increments `$00B0` while leaving `$00B4` unchanged | spec diagnostics block (`$009C`, `$00B0`, `$00B4`) | diagnostics version or IRQ counters missing/miscounted |
+| `capture_abi` | gated on `UAESND_CAP_CAPTURE` ($0098 bit 3; block copy on `UAESND_CAP_CAPTURE_BLOCK` bit 4): R/W of `FREQUENCY` (`$00D8`), `THRESHOLD` (`$00CC`), `BLOCK_ADDRESS` (`$0900`), `BLOCK_FRAMES` (`$0904`); `CONTROL` enable transitions `STATUS` (`$00D4`) to `ACTIVE` ($2) or `UNAVAILABLE` ($1); write-0 acks `INTREQ` (`$00C8`) and clears `STATUS` bits; when `ACTIVE` with >= 4 bytes available, invalid `BLOCK_ADDRESS` fails with `BLOCK_DONE = 0` and `$00B8` `last_error = 3` (`UAESND_ERR_CAPTURE_BLOCK_ADDRESS`); `CONTROL = 0` leaves capture stopped and clean | spec capture FIFO & block-copy ABI (`$00C0..$00DC`, `$0900..$090C`) | capture register R/W, status/IRQ clear mask, invalid-address rejection, or clean stop broken |
 
 Perf: `uaesnd_timer_200hz_period` (interrupt intervals, cck), `uaesnd_play_4410_22050_start_to_end`.
 The timer handler counts status mismatches on **every** interrupt, not just its first eight
@@ -131,8 +136,9 @@ skip, the board fails amt_board_ok() (shut up / no valid Zorro address) and is n
 Failure ctx carries `glue_source`: the board glue is modelled on Amiberry sndboard.cpp (review M6).
 
 Not covered: the ZZ9000AX audio interface (a firmware ring-buffer ABI with no chip data sheet behind
-it), the uaesnd capture registers ($00C0-$00DC, $0900-$090C; they need a host capture device), and
-recording on the codec boards (Amiberry takes it from a host capture device).
+it), live host audio capture content on uaesnd (only the capture register/block-copy ABI is tested,
+since headless runs may have no host recording device), and recording on the codec boards (Amiberry
+takes it from a host capture device).
 
 Native/source-model regressions (no emulator):
 `cd runner && TMPDIR=../work/tmp PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest -v tests.test_guest_board_claim tests.test_guest_expansion tests.test_guest_expansion_fatal`.

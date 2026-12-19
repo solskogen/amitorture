@@ -879,10 +879,63 @@ static int z_rx_length(UWORD len)
     return len >= 42 && len <= 1518;
 }
 
+static UWORD z_next_serial(UWORD s)
+{
+    s = (UWORD)(s + 1);
+    return s < 2 ? 2 : s;
+}
+
+static int z_arp_reply_for(const UBYTE *r, ULONG len, const UBYTE *mac, const UBYTE *tpa_expect)
+{
+    static const UBYTE header[10] = { 8, 6, 0, 1, 8, 0, 6, 4, 0, 2 };
+    static const UBYTE spa_expect[4] = { 10, 0, 2, 2 };
+    int i;
+    if (len < 42 || len > 1518)
+        return 0;
+    for (i = 0; i < 10; i++)
+        if (r[12 + i] != header[i])
+            return 0;
+    for (i = 0; i < 6; i++)
+        if (r[i] != mac[i] || r[32 + i] != mac[i] || r[6 + i] != r[22 + i])
+            return 0;
+    if (r[6] & 1)
+        return 0;
+    for (i = 0; i < 4; i++)
+        if (r[28 + i] != spa_expect[i] || r[38 + i] != tpa_expect[i])
+            return 0;
+    return 1;
+}
+
+static void z_send_arp(const UBYTE *spa)
+{
+    static const UBYTE tpa[4] = { 10, 0, 2, 2 };
+    UBYTE f[60];
+    int i;
+    for (i = 0; i < 60; i++)
+        f[i] = 0;
+    for (i = 0; i < 6; i++) {
+        f[i] = 0xff;
+        f[6 + i] = zmac[i];
+        f[22 + i] = zmac[i];
+    }
+    f[12] = 0x08; f[13] = 0x06; f[15] = 0x01; f[16] = 0x08; f[18] = 6; f[19] = 4; f[21] = 1;
+    for (i = 0; i < 4; i++) {
+        f[28 + i] = spa[i];
+        f[38 + i] = tpa[i];
+    }
+    for (i = 0; i < 60; i += 2)
+        es_ww(ZW(0x8000 + i), (UWORD)(f[i] << 8 | f[i + 1]));
+    es_ww(ZW(0x80), 60);                 /* transmit */
+}
+
 static void zz9000_board(const struct amt_probe_board *bd)
 {
-    static const UBYTE spa[4] = { 10, 0, 2, 15 }, tpa[4] = { 10, 0, 2, 2 };
+    static const UBYTE spa[4] = { 10, 0, 2, 15 }, spa2[4] = { 10, 0, 2, 16 };
     UWORD g0, g1, g2, len = 0, ser = 0, last_ser = 0, fw;
+    UWORD rx_ser = 0, rx_len = 0;
+    UWORD ser_after_0 = 0, len_after_0 = 0;
+    UWORD ser_after_wrong = 0, len_after_wrong = 0;
+    UWORD ser_after_exact = 0, len_after_exact = 0;
     UBYTE f[64];
     int i, got = 0, ok, have_serial = 0;
     int ack_good = 0, ack_bad = 0, advanced = 0;
@@ -892,7 +945,7 @@ static void zz9000_board(const struct amt_probe_board *bd)
     fw = es_rw(ZW(0xc0));
     json_begin("log");
     json_str("mod", "network");
-    json_str("msg", "ZZ9000 firmware; using CONFIG pending + legacy ETH_RX advance, not $8C");
+    json_str("msg", "ZZ9000 firmware; using CONFIG pending + ETH_RX serial/legacy advance, not $8C");
     json_hexn("firmware", fw, 4);
     json_end();
     if (!fw || fw == 0xffff) {
@@ -931,6 +984,7 @@ static void zz9000_board(const struct amt_probe_board *bd)
     if (!may_transmit()) {
         amt_case("zz9000_ext_arp", AMT_ST_UNTESTABLE, no_tx_why);
         amt_case("zz9000_rx_accept", AMT_ST_UNTESTABLE, "no frame was received (nothing was sent)");
+        amt_case("zz9000_rx_queue_order", AMT_ST_UNTESTABLE, "no frame was received (nothing was sent)");
         amt_case("zz9000_rx_irq", AMT_ST_UNTESTABLE, "no frame was received (nothing was sent)");
         return;
     }
@@ -949,26 +1003,11 @@ static void zz9000_board(const struct amt_probe_board *bd)
     if (frames() - quiet < 3) {
         amt_case("zz9000_ext_arp", AMT_ST_UNTESTABLE, "RX backlog did not become quiet before transmission");
         amt_case("zz9000_rx_accept", AMT_ST_UNTESTABLE, "no isolated RX observation");
+        amt_case("zz9000_rx_queue_order", AMT_ST_UNTESTABLE, "no isolated RX observation");
         amt_case("zz9000_rx_irq", AMT_ST_UNTESTABLE, "no isolated RX observation");
         amt_case("zz9000_irq_ack", AMT_ST_UNTESTABLE, "continuous backlog can immediately reassert pending");
         return;
     }
-
-    /* ARP request in the TX window */
-    for (i = 0; i < 60; i++)
-        f[i] = 0;
-    for (i = 0; i < 6; i++) {
-        f[i] = 0xff;
-        f[6 + i] = zmac[i];
-        f[22 + i] = zmac[i];
-    }
-    f[12] = 0x08; f[13] = 0x06; f[15] = 0x01; f[16] = 0x08; f[18] = 6; f[19] = 4; f[21] = 1;
-    for (i = 0; i < 4; i++) {
-        f[28 + i] = spa[i];
-        f[38 + i] = tpa[i];
-    }
-    for (i = 0; i < 60; i += 2)
-        es_ww(ZW(0x8000 + i), (UWORD)(f[i] << 8 | f[i + 1]));
 
     cia_save(&cia_a, CIAA_BASE, 0);
     cia_a_saved = 1;
@@ -981,7 +1020,7 @@ static void zz9000_board(const struct amt_probe_board *bd)
     amt_irq_hook[6] = z_hook6;
     CREG(R_INTENA) = 0x8000 | INT_PORTS | INT_EXTER;
     es_ww(ZW(0x04), 0x0001);             /* Ethernet interrupt enable */
-    es_ww(ZW(0x80), 60);                 /* transmit */
+    z_send_arp(spa);
     t0 = frames();
     observed = 0;
     while (frames() - t0 < 100) {
@@ -999,9 +1038,25 @@ static void zz9000_board(const struct amt_probe_board *bd)
                 last_ser = ser;
                 have_serial = 1;
             }
+            if (got) {
+                UWORD wrong = (UWORD)(ser ^ 1);
+                if (wrong < 2)
+                    wrong = 2;
+                rx_ser = ser;
+                rx_len = len;
+                es_ww(ZW(0x82), 0);
+                ser_after_0 = es_rw(ZW(0x2002));
+                len_after_0 = es_rw(ZW(0x2000));
+                es_ww(ZW(0x82), wrong);
+                ser_after_wrong = es_rw(ZW(0x2002));
+                len_after_wrong = es_rw(ZW(0x2000));
+            }
             es_ww(ZW(0x82), ser);
-            if (got)
-                advanced = es_rw(ZW(0x2002)) != ser;
+            if (got) {
+                ser_after_exact = es_rw(ZW(0x2002));
+                len_after_exact = es_rw(ZW(0x2000));
+                advanced = ser_after_exact != ser;
+            }
             ack = z_ack();              /* measure BEFORE any device disable */
             if (ack == 1) ack_good++;
             if (ack == 0) ack_bad++;
@@ -1019,12 +1074,49 @@ static void zz9000_board(const struct amt_probe_board *bd)
         amt_case("zz9000_ext_arp", AMT_ST_UNTESTABLE,
                  "no ARP reply from 10.0.2.2 to 10.0.2.15 within 2 s (needs zz9000_net=slirp)");
         amt_case("zz9000_rx_accept", AMT_ST_UNTESTABLE, "no frame was received");
+        amt_case("zz9000_rx_queue_order", AMT_ST_UNTESTABLE, "no frame was received");
         amt_case("zz9000_rx_irq", AMT_ST_UNTESTABLE, "no frame was received");
     } else {
         /* arp_reply() already validated MACs, IPs, header, and length. */
         amt_case("zz9000_ext_arp", AMT_ST_PASS, 0);
-        amt_case("zz9000_rx_accept", AMT_ST_UNTESTABLE,
-                 "legacy firmware has no empty/queue-count register; exact single-frame release cannot be measured");
+        if (rx_ser < 2) {
+            amt_case_open("zz9000_rx_accept", AMT_ST_FAIL);
+            json_obj("expect");
+            json_str("serial", ">= 2 (0 = empty, 1 = legacy bare-advance)");
+            json_obj_end();
+            json_obj("got");
+            json_hexn("serial", rx_ser, 4);
+            json_obj_end();
+            json_str("why", "ZZ9000 RX serial must never be 0 (empty) or 1 (legacy bare-advance)");
+            z_ctx();
+            amt_case_close();
+        } else if (ser_after_0 != rx_ser || len_after_0 != rx_len ||
+                   ser_after_wrong != rx_ser || len_after_wrong != rx_len) {
+            amt_case_open("zz9000_rx_accept", AMT_ST_FAIL);
+            json_obj("expect");
+            json_hexn("serial_after_0", rx_ser, 4);
+            json_hexn("len_after_0", rx_len, 4);
+            json_hexn("serial_after_wrong", rx_ser, 4);
+            json_hexn("len_after_wrong", rx_len, 4);
+            json_obj_end();
+            json_obj("got");
+            json_hexn("serial_after_0", ser_after_0, 4);
+            json_hexn("len_after_0", len_after_0, 4);
+            json_hexn("serial_after_wrong", ser_after_wrong, 4);
+            json_hexn("len_after_wrong", len_after_wrong, 4);
+            json_hexn("serial_after_exact", ser_after_exact, 4);
+            json_hexn("len_after_exact", len_after_exact, 4);
+            json_obj_end();
+            json_str("why", "ETH_RX = 0 and wrong serial (ser ^ 1) must not pop the head frame; only exact "
+                     "serial (or legacy 1) releases it");
+            z_ctx();
+            amt_case_close();
+        } else if (ser_after_exact != rx_ser) {
+            amt_case("zz9000_rx_accept", AMT_ST_PASS, 0);
+        } else {
+            amt_case("zz9000_rx_accept", AMT_ST_UNTESTABLE,
+                     "unchanged serial after exact ack cannot distinguish empty stale legacy window from stuck RX window");
+        }
         amt_case("zz9000_rx_window_advance", advanced ? AMT_ST_PASS : AMT_ST_UNTESTABLE,
                  advanced ? 0 : "unchanged serial cannot distinguish empty from a stuck RX window");
         if (z_foreign)
@@ -1048,6 +1140,92 @@ static void zz9000_board(const struct amt_probe_board *bd)
                      "Device ACK is checked separately, before disabling Ethernet");
             z_ctx();
             amt_case_close();
+        }
+
+        /* ---- FIFO queue order, monotonic serial increment, and legacy ETH_RX = 1 pop */
+        {
+            UWORD len1 = 0, ser1 = 0, len2 = 0, ser2 = 0, exp_ser2 = 0;
+            UBYTE f1[42], f2[42];
+            int got1 = 0, got2 = 0;
+            es_ww(ZW(0x04), 0x0001);
+            /* drain any stray frame */
+            t0 = quiet = frames();
+            while (frames() - t0 < 25 && frames() - quiet < 2) {
+                if (es_rw(ZW(0x04)) & 1) {
+                    es_ww(ZW(0x82), es_rw(ZW(0x2002)));
+                    (void)z_ack();
+                    quiet = frames();
+                }
+            }
+            /* send 2 distinct ARP requests (10.0.2.15 then 10.0.2.16) before draining */
+            z_send_arp(spa);
+            t0 = frames();
+            while (frames() - t0 < 50 && !(es_rw(ZW(0x04)) & 1))
+                ;
+            z_send_arp(spa2);
+            wait_frames(5);
+
+            if (es_rw(ZW(0x04)) & 1) {
+                len1 = es_rw(ZW(0x2000));
+                ser1 = es_rw(ZW(0x2002));
+                if (z_rx_length(len1)) {
+                    for (i = 0; i < 42; i++)
+                        f1[i] = es_rb(ZB(0x2004 + i));
+                    got1 = z_arp_reply_for(f1, len1, zmac, spa);
+                }
+                /* pop frame 1 using legacy bare-advance ETH_RX = 1 */
+                es_ww(ZW(0x82), 1);
+                (void)z_ack();
+                t0 = frames();
+                while (frames() - t0 < 50) {
+                    ser2 = es_rw(ZW(0x2002));
+                    len2 = es_rw(ZW(0x2000));
+                    if (ser2 != 0 && ser2 != ser1)
+                        break;
+                    if (es_rw(ZW(0x04)) & 1) {
+                        ser2 = es_rw(ZW(0x2002));
+                        len2 = es_rw(ZW(0x2000));
+                        break;
+                    }
+                }
+                if (z_rx_length(len2)) {
+                    for (i = 0; i < 42; i++)
+                        f2[i] = es_rb(ZB(0x2004 + i));
+                    got2 = z_arp_reply_for(f2, len2, zmac, spa2);
+                }
+                if (ser2 >= 2)
+                    es_ww(ZW(0x82), ser2);
+                (void)z_ack();
+            }
+            es_ww(ZW(0x04), 0x0000);
+            exp_ser2 = z_next_serial(ser1);
+            if (!got1 && !got2 && ser1 == 0) {
+                amt_case("zz9000_rx_queue_order", AMT_ST_UNTESTABLE,
+                         "no queued ARP replies observed within timeout");
+            } else if (got1 && got2 && ser1 >= 2 && ser2 >= 2 && ser2 == exp_ser2) {
+                amt_case("zz9000_rx_queue_order", AMT_ST_PASS, 0);
+            } else {
+                amt_case_open("zz9000_rx_queue_order", AMT_ST_FAIL);
+                json_obj("expect");
+                json_int("frame1_is_10_0_2_15", 1);
+                json_int("frame2_is_10_0_2_16", 1);
+                json_str("ser1", ">= 2");
+                json_hexn("ser2", exp_ser2, 4);
+                json_obj_end();
+                json_obj("got");
+                json_int("frame1_is_10_0_2_15", got1);
+                json_int("frame2_is_10_0_2_16", got2);
+                json_hexn("ser1", ser1, 4);
+                json_hexn("len1", len1, 4);
+                json_hexn("ser2", ser2, 4);
+                json_hexn("len2", len2, 4);
+                json_obj_end();
+                json_str("why", "two ARP requests (10.0.2.15 then 10.0.2.16) sent before draining must arrive "
+                         "in FIFO order with serials >= 2, legacy ETH_RX = 1 must pop the first frame, and "
+                         "the second serial must monotonically increment (skipping 0 and 1)");
+                z_ctx();
+                amt_case_close();
+            }
         }
     }
     if (ack_good && !ack_bad)

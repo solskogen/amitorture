@@ -16,9 +16,9 @@ Requests are only honoured once the mailbox address is known (the ack goes
 there); until then they wait in ``pending`` and the watcher scans for the
 mailbox at once. Unknown ``what`` values are never acknowledged (a host
 record with ``acked: false`` says why), and neither is anything the host
-could not do (no joystick injection in Amiberry's IPC, a failed
-screenshot, no audio capture in this launch): the guest then reports the
-dependent case ``untestable``.
+could not do (unsupported IPC command, a failed screenshot, no audio
+capture in this launch): the guest then reports the dependent case
+``untestable``.
 
 The old v1 ``capture`` records (best effort, no ack) are served too:
 ``screen`` takes a screenshot, ``audio_start``/``audio_stop`` set audio marks.
@@ -38,8 +38,48 @@ ACK_OFFSET = 44
 KNOWN = ("screenshot", "audio_mark", "key", "mouse", "joy", "cd32pad", "wait", "pacing", "bench_longer",
          "bench_more")
 
-NO_JOY = ("Amiberry's IPC (src/osdep/amiberry_ipc_socket.cpp) has no joystick/CD32 pad injection: only "
-          "SEND_KEY (Amiga keyboard), SEND_MOUSE (mouse device 0) and SET_JOYPORT_MODE")
+NO_JOY = ("Amiberry IPC SEND_JOYSTICK unavailable (older binary without joystick/CD32 pad injection)")
+
+JOY_MODE_DEFAULT = 0
+JOY_MODE_MOUSE = 2
+JOY_MODE_JOYSTICK = 3
+JOY_MODE_GAMEPAD = 4
+JOY_MODE_CD32 = 7
+
+_DIR_BITS = {"l": 1, "r": 2, "u": 4, "d": 8}
+
+
+def _parse_joy_dirs(dirs):
+    """Parse guest direction spec (subset of 'udlr' or 0..15) into Amiberry
+    SEND_JOYSTICK bitmask (1=left, 2=right, 4=up, 8=down)."""
+    if dirs is None or dirs == "":
+        return 0, None
+    if isinstance(dirs, int) and not isinstance(dirs, bool):
+        if not 0 <= dirs <= 15:
+            return 0, f"joystick directions {dirs!r} out of range 0..15"
+        mask = dirs
+    elif isinstance(dirs, str):
+        mask = 0
+        for ch in dirs.lower():
+            bit = _DIR_BITS.get(ch)
+            if bit is None:
+                return 0, f"unknown joystick direction {ch!r} in {dirs!r}"
+            mask |= bit
+    else:
+        return 0, f"invalid joystick directions {dirs!r}"
+    if (mask & 3) == 3 or (mask & 12) == 12:
+        return 0, f"opposite joystick directions are not allowed ({dirs!r})"
+    return mask, None
+
+
+def _cd32_to_ipc_buttons(mask):
+    """Map guest CD32 serial-read bit order (0=blue, 1=red, 2=yellow, 3=green,
+    4=forward, 5=reverse, 6=play) to Amiberry SEND_JOYSTICK bit order
+    (0=red, 1=blue, 2=green, 3=yellow, 4=reverse, 5=forward, 6=play)."""
+    return (((mask & 0x01) << 1) | ((mask & 0x02) >> 1)
+            | ((mask & 0x04) << 1) | ((mask & 0x08) >> 1)
+            | ((mask & 0x10) << 1) | ((mask & 0x20) >> 1)
+            | (mask & 0x40))
 
 
 def _safe_tag(tag):
@@ -110,6 +150,10 @@ class Requests:
         self.pending = []          # [(obj, source, t_seen, req_boot)]
         self.host = []             # host records, in the order they were made
         self.stats = {"requests": 0, "acked": 0, "not_acked": 0, "captures": 0, "duplicates": 0}
+        self._joy_dirs = {}        # port -> last injected direction mask
+        self._joy_buttons = {}     # port -> last injected IPC button mask
+        self._joy_saved_mode = {}  # port -> original joyport mode before switching to djoy/cd32
+        self._joy_mode_verified = set()
 
     # -- intake ------------------------------------------------------------
     def offer(self, obj, source="?"):
@@ -130,6 +174,10 @@ class Requests:
         """The guest rebooted (seq restarted): ids and seqs start again."""
         self.seen.clear()
         self.boot += 1
+        self._joy_dirs.clear()
+        self._joy_buttons.clear()
+        self._joy_saved_mode.clear()
+        self._joy_mode_verified.clear()
 
     def waiting(self):
         return bool(self.pending)
@@ -314,6 +362,64 @@ class Requests:
             return False, {"error": f"IPC SEND_KEY: {reply}"}
         return True, {"injected": {"key": code, "up": up}, "ipc": f"SEND_KEY {code} {0 if up else 1}"}
 
+    def _get_joyport_mode(self, port):
+        reply = self.ipc.request(f"GET_JOYPORT_MODE\t{port}")
+        if not reply.startswith("OK"):
+            return None, reply
+        parts = reply.split("\t")
+        if len(parts) < 2:
+            return None, reply
+        return _int(parts[1], None), reply
+
+    def _set_joyport_mode(self, port, mode):
+        reply = self.ipc.request(f"SET_JOYPORT_MODE\t{port}\t{mode}")
+        if not reply.startswith("OK"):
+            return False, f"IPC SET_JOYPORT_MODE {port} {mode}: {reply}"
+        deadline = self.clock() + 2.0
+        while True:
+            cur, got = self._get_joyport_mode(port)
+            if cur is None or cur == mode:
+                return True, None
+            if self.clock() > deadline:
+                return False, f"joyport {port} mode after SET_JOYPORT_MODE {mode}: {got!r}"
+            self.sleep(0.01)
+
+    def _ensure_joy_mode(self, port, allowed_modes, target_mode):
+        cur, _ = self._get_joyport_mode(port)
+        if cur is None or cur in allowed_modes:
+            return True, False, None
+        self._joy_saved_mode.setdefault(port, cur)
+        ok, err = self._set_joyport_mode(port, target_mode)
+        if not ok:
+            if self._joy_saved_mode.get(port) == cur:
+                del self._joy_saved_mode[port]
+            return False, False, err
+        return True, True, None
+
+    def _restore_joyport(self, port):
+        if port not in self._joy_saved_mode:
+            return True, None
+        saved = self._joy_saved_mode[port]
+        try:
+            self.ipc.request(f"SEND_JOYSTICK\t{port}\t0\t0")
+        except OSError:
+            pass
+        ok, err = self._set_joyport_mode(port, saved)
+        if ok:
+            del self._joy_saved_mode[port]
+            self._joy_mode_verified.discard(port)
+            self._joy_dirs[port] = 0
+            self._joy_buttons[port] = 0
+        return ok, err
+
+    def restore_joyports(self):
+        """Release any injected joystick state and restore switched joyport modes."""
+        for port in list(self._joy_saved_mode):
+            try:
+                self._restore_joyport(port)
+            except OSError:
+                pass
+
     def _do_mouse(self, obj, args, rid, tag):
         port = _int(args.get("port"), 0)
         # SEND_MOUSE moves mouse device 0 (setmousestate(0, ...)); it reaches
@@ -322,28 +428,97 @@ class Requests:
         if jp != "mouse":
             return False, {"error": f"mouse on port {port}: joyport{port}={jp} in this config; SEND_MOUSE drives "
                                     "the host mouse device, attached only where joyportN=mouse"}
+        restored = False
+        if port in self._joy_saved_mode:
+            ok, err = self._restore_joyport(port)
+            if not ok:
+                return False, {"error": err}
+            restored = True
         dx, dy, b = _int(args.get("dx")), _int(args.get("dy")), _int(args.get("buttons"))
         reply = self.ipc.request(f"SEND_MOUSE\t{dx}\t{dy}\t{b}")
         if not reply.startswith("OK"):
             return False, {"error": f"IPC SEND_MOUSE: {reply}"}
-        return True, {"injected": {"dx": dx, "dy": dy, "buttons": b, "port": port}}
+        res = {"injected": {"dx": dx, "dy": dy, "buttons": b, "port": port}}
+        if restored:
+            res["mode_restored"] = True
+        return True, res
 
     def _do_joy(self, obj, args, rid, tag):
-        return False, {"error": NO_JOY}
+        port = _int(args.get("port"), 1)
+        if not 0 <= port <= 3:
+            return False, {"error": f"joystick port {args.get('port')!r} must be 0..3"}
+        dirs_mask, err = _parse_joy_dirs(args.get("dirs", ""))
+        if err:
+            return False, {"error": err}
+        if "fire" in args and args["fire"] is not None:
+            fire = _int(args.get("fire"), -1)
+            if not 0 <= fire <= 3:
+                return False, {"error": f"joystick fire {args.get('fire')!r} must be 0..3"}
+            buttons = fire
+        else:
+            buttons = self._joy_buttons.get(port, 0)
+        switched = False
+        if port not in self._joy_mode_verified:
+            allowed = (JOY_MODE_JOYSTICK, JOY_MODE_GAMEPAD, JOY_MODE_CD32) if port < 2 else (
+                JOY_MODE_JOYSTICK, JOY_MODE_GAMEPAD)
+            ok, switched, merr = self._ensure_joy_mode(port, allowed, JOY_MODE_JOYSTICK)
+            if not ok:
+                return False, {"error": merr}
+        reply = self.ipc.request(f"SEND_JOYSTICK\t{port}\t{dirs_mask}\t{buttons}")
+        if not reply.startswith("OK"):
+            if switched:
+                self._restore_joyport(port)
+            return False, {"error": f"IPC SEND_JOYSTICK: {reply}"}
+        self._joy_mode_verified.add(port)
+        self._joy_dirs[port] = dirs_mask
+        self._joy_buttons[port] = buttons
+        res = {"injected": {"port": port, "dirs": dirs_mask, "fire": buttons},
+               "ipc": f"SEND_JOYSTICK {port} {dirs_mask} {buttons}"}
+        if switched:
+            res["mode_switched"] = JOY_MODE_JOYSTICK
+        if args.get("restore") and port in self._joy_saved_mode:
+            ok, rerr = self._restore_joyport(port)
+            if not ok:
+                return False, {"error": rerr}
+            res["mode_restored"] = True
+        return True, res
 
     def _do_cd32pad(self, obj, args, rid, tag):
-        # Nothing can be pressed (no pad injection), but "no buttons" is a
-        # state the host can vouch for: the pad on that port is a cd32joy
-        # fed by keyboard layout kbd1, and no host key is pressed.
         port = _int(args.get("port"), 1)
+        if port not in (0, 1):
+            return False, {"error": f"CD32 pad port {args.get('port')!r} must be 0 or 1"}
         mode = self.options.get(f"joyport{port}mode", "")
-        if _int(args.get("buttons"), -1) == 0 and mode == "cd32joy":
-            return True, {"injected": None, "buttons": 0, "port": port,
-                          "note": f"joyport{port}={self.options.get(f'joyport{port}')} mode cd32joy, no host input: "
-                                  "every button reads released"}
         if mode != "cd32joy":
-            return False, {"error": f"no CD32 pad on port {port} (joyport{port}mode={mode or 'default'}); " + NO_JOY}
-        return False, {"error": NO_JOY}
+            return False, {"error": f"no CD32 pad on port {port} (joyport{port}mode={mode or 'default'})"}
+        buttons = _int(args.get("buttons"), -1)
+        if not 0 <= buttons <= 0x7f:
+            return False, {"error": f"CD32 buttons {args.get('buttons')!r} must be 0..0x7f"}
+        if "dirs" in args and args["dirs"] is not None:
+            dirs_mask, err = _parse_joy_dirs(args.get("dirs"))
+            if err:
+                return False, {"error": err}
+        else:
+            dirs_mask = self._joy_dirs.get(port, 0)
+        if port not in self._joy_mode_verified:
+            ok, _, merr = self._ensure_joy_mode(port, (JOY_MODE_CD32,), JOY_MODE_CD32)
+            if not ok:
+                return False, {"error": merr}
+        ipc_buttons = _cd32_to_ipc_buttons(buttons)
+        reply = self.ipc.request(f"SEND_JOYSTICK\t{port}\t{dirs_mask}\t{ipc_buttons}")
+        if reply.startswith("OK"):
+            self._joy_mode_verified.add(port)
+            self._joy_dirs[port] = dirs_mask
+            self._joy_buttons[port] = ipc_buttons
+            return True, {"injected": {"port": port, "dirs": dirs_mask, "buttons": buttons,
+                                       "ipc_buttons": ipc_buttons},
+                          "ipc": f"SEND_JOYSTICK {port} {dirs_mask} {ipc_buttons}"}
+        # Fallback for older Amiberry binaries without SEND_JOYSTICK: vouch for
+        # all-released on a configured cd32joy port when no directions are held.
+        if buttons == 0 and dirs_mask == 0:
+            return True, {"injected": None, "buttons": 0, "port": port,
+                          "note": f"joyport{port}={self.options.get(f'joyport{port}')} mode cd32joy, "
+                                  f"no SEND_JOYSTICK ({reply}): every button reads released"}
+        return False, {"error": f"IPC SEND_JOYSTICK: {reply}"}
 
     # -- results -------------------------------------------------------------
     def summary(self):

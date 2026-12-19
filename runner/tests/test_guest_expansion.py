@@ -77,7 +77,8 @@ static void es_ww(volatile UWORD *p, UWORD v)
 }
 """
         source += "\n".join(function(NET, name) for name in
-                            ("arp_reply", "a2065_arp_reply", "z_ack", "z_rx_length"))
+                            ("arp_reply", "a2065_arp_reply", "z_ack", "z_rx_length",
+                             "z_next_serial", "z_arp_reply_for"))
         source += r"""
 static void reply(UBYTE *r)
 {
@@ -129,6 +130,20 @@ int main(int argc, char **argv)
     case 'z':
         for (n = 0; n < 65536; n++)
             assert(z_rx_length(n) == (n >= 42 && n <= 1518));
+        assert(z_next_serial(2) == 3);
+        assert(z_next_serial(0xfffe) == 0xffff);
+        assert(z_next_serial(0xffff) == 2);
+        assert(z_next_serial(0) == 2);
+        {
+            static const UBYTE ip15[4] = { 10, 0, 2, 15 };
+            static const UBYTE ip16[4] = { 10, 0, 2, 16 };
+            assert(z_arp_reply_for(r, 42, padr, ip15));
+            assert(!z_arp_reply_for(r, 42, padr, ip16));
+            r[41] = 16;
+            assert(z_arp_reply_for(r, 42, padr, ip16));
+            assert(!z_arp_reply_for(r, 42, padr, ip15));
+            r[41] = 15;
+        }
         assert(z_ack() == 1 && !disabled && !pending);
         assert(z_ack() == -1 && !disabled);
         pending = ack_broken = 1;
@@ -492,6 +507,8 @@ typedef uint16_t UWORD;
 typedef uint32_t ULONG;
 #define INT_EXTER 0x2000
 #define S0 0x100
+#define UAESND_CAP_CAPTURE (1UL << 3)
+#define UAESND_CAPTURE_CONTROL 0x00d0
 #define UB(o) ((volatile UBYTE *)(uintptr_t)(o))
 #define UL(o) ((volatile ULONG *)(uintptr_t)(o))
 #define R_INTREQ 0
@@ -502,9 +519,9 @@ typedef uint32_t ULONG;
 #define CREG(r) custom[r]
 static UWORD custom[3];
 static void (*amt_irq_hook[7])(ULONG);
-static ULONG clock_now, u_irq, u_spur, u_t0, u_t1, u_bad_status;
+static ULONG clock_now, u_irq, u_spur, u_t0, u_t1, u_bad_status, ucaps;
 static UBYTE u_seq[8], u_expected_status, u_last_status, irq_status = 0x90;
-static int drop_at = -1, u_dirty, cleanup_mode, broken_stop, active, fatal_calls, allocations = 1;
+static int drop_at = -1, u_dirty, cleanup_mode, broken_stop, active, fatal_calls, allocations = 1, cap_stopped;
 static ULONG enables = 1, inten = 1, writes, failures;
 static jmp_buf abort_env;
 static ULONG frames(void) { return clock_now++; }
@@ -531,6 +548,7 @@ static void es_wl(volatile ULONG *p, ULONG v)
     if (o == 0xf0) enables = v;
     if (o == 0xf4) inten = v;
     if (o == S0 + 0x80 && !broken_stop) active = 0;
+    if (o == UAESND_CAPTURE_CONTROL) cap_stopped++;
     if (o == 0xe0) { assert(!active && !enables && !inten); allocations = 0; }
 }
 static void amt_case(const char *id, int status, const char *why)
@@ -562,8 +580,9 @@ int main(int argc, char **argv)
         break;
     case 'u':
         u_dirty = cleanup_mode = active = 1;
+        ucaps = UAESND_CAP_CAPTURE;
         u_cleanup();
-        assert(!u_dirty && !active && !enables && !inten && !allocations);
+        assert(!u_dirty && !active && !enables && !inten && !allocations && cap_stopped == 1);
         i = writes; u_cleanup(); assert(i == writes);
         break;
     case 'f':
